@@ -20,6 +20,17 @@ class FilterTest {
   docs.all.addAll(Arrays.asList(item("file.PDF"),item("file.zip"),item("file.rar")));
   docs.allowed.addAll(Arrays.asList("pdf","rar"));docs.rebuild();
   assert docs.list.size()==2 && docs.list.get(1).ext.equals("rar");
+  String hash="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefg=.webp";
+  String wa="/Android/media/com.whatsapp/WhatsApp/";
+  Main.Item guess=item(wa+hash);
+  assert guess.sticker && !guess.stickerFolder;
+  assert item(wa+"Media/WhatsApp Stickers/"+hash).stickerFolder;
+  assert !item(wa+"vacaciones.webp").sticker;
+  assert !item("/Download/"+hash).sticker;
+  d.hideStickers=true;
+  assert !d.matches(guess);
+  d.hideStickers=false;
+  assert d.matches(guess);
   System.out.println("OK");
  }
 }

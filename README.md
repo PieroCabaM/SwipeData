@@ -29,3 +29,9 @@ Cambiar el filtro conserva el progreso y la selección de borrado, incluidos los
 ## Interfaz 1.2.0
 
 El tema oscuro combina una barra de título guinda, botones en relieve, iconos de píxeles y un indicador de progreso segmentado. Los nombres y rutas usan fuentes del sistema. La fuente Jersey 10 se incluye con su licencia SIL Open Font License en assets/OFL.txt.
+
+## Vista previa 1.3.0
+
+La galería intenta mostrar imágenes animadas y recurre a fotogramas estáticos o miniaturas de Android si la lectura falla. Para videos prueba también el primer fotograma. Si no hay una vista disponible, pulsa **Reintentar**. Un archivo dañado, cifrado o inaccesible puede seguir sin mostrarse.
+
+**Sticker de WhatsApp** indica una carpeta de stickers reconocida. **Posible sticker de WhatsApp** identifica archivos WebP por el prefijo STK- o por un nombre de 43 caracteres seguido de = en rutas de WhatsApp. Esta estimación puede equivocarse. El filtro de stickers oculta ambas categorías. Desactívalo para revisarlas.

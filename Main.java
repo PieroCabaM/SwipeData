@@ -25,14 +25,18 @@ public class Main extends Activity {
   final File file;
   final long size,date;
   final String ext;
-  final boolean video,image,sticker;
+  final boolean video,image,sticker,stickerFolder;
   Item(File f){
    file=f; size=f.length(); date=f.lastModified();
    String n=f.getName();
    ext=n.contains(".")?n.substring(n.lastIndexOf('.')+1).toLowerCase(Locale.ROOT):"";
    String path=f.getPath().toLowerCase(Locale.ROOT);
-   sticker=path.contains("/whatsapp stickers/")||path.contains("/whatsapp business stickers/")
-     ||(ext.equals("webp")&&n.toLowerCase(Locale.ROOT).startsWith("stk-"));
+   boolean whatsapp=path.contains("/com.whatsapp/")||path.contains("/com.whatsapp.w4b/")
+     ||path.contains("/whatsapp/")||path.contains("/whatsapp business/");
+   stickerFolder=path.contains("/whatsapp stickers/")||path.contains("/whatsapp business stickers/")
+     ||(whatsapp&&path.contains("/stickers/"));
+   sticker=stickerFolder||(ext.equals("webp")&&(n.toLowerCase(Locale.ROOT).startsWith("stk-")
+     ||(whatsapp&&n.matches("(?i)[a-z0-9+_-]{43}=\\.webp"))));
    String mime=String.valueOf(MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext));
    video=mime.startsWith("video/")||ext.matches("mkv|mov|m4v|avi|webm|mp4|3gp");
    image=mime.startsWith("image/")||ext.matches("heif|heic|avif|dng|webp");
@@ -150,7 +154,12 @@ public class Main extends Activity {
    t.setOnClickListener(v->fn.run());
   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1); p.setMargins(dp(3),dp(4),dp(3),dp(4)); r.addView(t,p);
  }
+ Animatable animation;
+ void stopAnimation(){
+  if(animation!=null){animation.stop();animation=null;}
+ }
  void reset(){
+  stopAnimation();
   generation++;
   root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackground(edge(BG,false));
   int p=dp(10); root.setPadding(p,p,p,p); ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true); root.setMinimumHeight(dp(580)); scroll.addView(root); setContentView(scroll);
@@ -291,7 +300,19 @@ public class Main extends Activity {
     filePanel.addView(info,-1,dp(76));card.addView(filePanel,-1,-1);
    }else card.addView(info,-1,-1);
    ImageView pic=new ImageView(this); pic.setScaleType(ImageView.ScaleType.FIT_CENTER); card.addView(pic,-1,-1);
-   if(i.video||i.image||i.ext.equals("pdf")) preview(i,pic,info);
+   if(i.video||i.image||i.ext.equals("pdf")){
+    TextView retry=headline("Reintentar",21,WHITE);retry.setBackground(button(WINE));
+    retry.setVisibility(View.GONE);
+    FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(dp(142),dp(44),Gravity.CENTER);
+    rp.topMargin=dp(i.video?10:34);card.addView(retry,rp);
+    retry.setOnClickListener(v->preview(i,pic,info,retry));
+    preview(i,pic,info,retry);
+   }
+   if(i.sticker){
+    TextView badge=headline(i.stickerFolder?"Sticker de WhatsApp":"Posible sticker de WhatsApp",20,WHITE);
+    badge.setPadding(dp(9),0,dp(9),0);badge.setBackground(edge(WINE,false));
+    card.addView(badge,new FrameLayout.LayoutParams(-2,dp(32),Gravity.TOP|Gravity.START));
+   }
    if(i.video){
     TextView play=label("▶   Desliza abajo para reproducir",14,WHITE); play.setBackground(button(WINE));
     play.setOnClickListener(v->play(i)); card.addView(play,new FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM));
@@ -328,25 +349,80 @@ public class Main extends Activity {
  void decide(Item i,boolean remove){
   if(remove)pending.add(i); deck.advance(); show();
  }
- void preview(Item i,ImageView pic,TextView info){
-  int token=generation; info.setText("…");
+ Drawable imagePreview(File file) throws IOException {
+  try{
+   return ImageDecoder.decodeDrawable(ImageDecoder.createSource(file),(decoder,header,source)->{
+    Size size=header.getSize();
+    decoder.setTargetSampleSize(Math.max(1,(Math.max(size.getWidth(),size.getHeight())+1599)/1600));
+   });
+  }catch(IOException|RuntimeException failed){
+   // Older decoders may still recover a static frame.
+   BitmapFactory.Options opts=new BitmapFactory.Options();
+   opts.inJustDecodeBounds=true;
+   BitmapFactory.decodeFile(file.getPath(),opts);
+   opts.inJustDecodeBounds=false;opts.inSampleSize=1;
+   while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>1200)opts.inSampleSize*=2;
+   Bitmap frame=BitmapFactory.decodeFile(file.getPath(),opts);
+   if(frame!=null)return new BitmapDrawable(getResources(),frame);
+   return new BitmapDrawable(getResources(),ThumbnailUtils.createImageThumbnail(file,new Size(640,640),null));
+  }
+ }
+ Bitmap videoPreview(File file) throws IOException {
+  try{return ThumbnailUtils.createVideoThumbnail(file,new Size(960,960),null);}
+  catch(IOException|RuntimeException failed){
+   try(android.media.MediaMetadataRetriever retriever=new android.media.MediaMetadataRetriever()){
+    retriever.setDataSource(file.getPath());
+    Bitmap frame=retriever.getScaledFrameAtTime(0,android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,960,960);
+    if(frame==null)throw new IOException();
+    return frame;
+   }
+  }
+ }
+ Drawable mediaPreview(Item i) throws IOException {
+  try{
+   return i.video?new BitmapDrawable(getResources(),videoPreview(i.file)):imagePreview(i.file);
+  }catch(IOException|RuntimeException failed){
+   // Ask Android for an indexed thumbnail without importing or modifying the file.
+   Uri collection=i.video?android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI:
+     android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+   try(android.database.Cursor c=getContentResolver().query(collection,new String[]{"_id"},"_data=?",new String[]{i.file.getPath()},null)){
+    if(c==null||!c.moveToFirst())throw failed;
+    Uri uri=ContentUris.withAppendedId(collection,c.getLong(0));
+    return new BitmapDrawable(getResources(),getContentResolver().loadThumbnail(uri,new Size(640,640),null));
+   }
+  }
+ }
+ void preview(Item i,ImageView pic,TextView info,TextView retry){
+  int token=generation; info.setText("Cargando…");retry.setVisibility(View.GONE);
   worker.execute(()->{
    if(token!=generation)return;
    try{
+    if(i.image||i.video){
+     Drawable result=mediaPreview(i);
+     runOnUiThread(()->{
+      if(token!=generation)return;
+      info.setText("");pic.setImageDrawable(result);
+      if(result instanceof Animatable){animation=(Animatable)result;animation.start();}
+     });
+     return;
+    }
     Bitmap b;
-    if(i.video)b=ThumbnailUtils.createVideoThumbnail(i.file,new Size(960,960),null);
-    else if(i.image)b=ImageDecoder.decodeBitmap(ImageDecoder.createSource(i.file),(decoder,header,source)->{
-     Size size=header.getSize();
-     decoder.setTargetSampleSize(Math.max(1,(Math.max(size.getWidth(),size.getHeight())+1599)/1600));
-    });
-    else try(PdfRenderer pdf=new PdfRenderer(ParcelFileDescriptor.open(i.file,ParcelFileDescriptor.MODE_READ_ONLY));
+    try(PdfRenderer pdf=new PdfRenderer(ParcelFileDescriptor.open(i.file,ParcelFileDescriptor.MODE_READ_ONLY));
              PdfRenderer.Page page=pdf.openPage(0)){
      float scale=1200f/Math.max(page.getWidth(),page.getHeight());
      b=Bitmap.createBitmap(Math.max(1,(int)(page.getWidth()*scale)),Math.max(1,(int)(page.getHeight()*scale)),Bitmap.Config.ARGB_8888);
      b.eraseColor(Color.WHITE);page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
     }
     runOnUiThread(()->{if(token==generation){info.setText("");pic.setImageBitmap(b);}});
-   }catch(Exception err){runOnUiThread(()->{if(token==generation){info.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);info.setTextSize(23);info.setText("Sin vista previa");}});}
+   }catch(Exception err){
+    String reason=!i.file.canRead()?"Archivo inaccesible":i.file.length()==0?"Archivo vacío":"No se pudo abrir";
+    runOnUiThread(()->{
+     if(token!=generation)return;
+     info.setPadding(dp(8),0,dp(8),dp(i.video?78:50));
+     info.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);
+     info.setTextSize(21);info.setText(reason);retry.setVisibility(View.VISIBLE);
+    });
+   }
   });
  }
  void play(Item i){
@@ -398,5 +474,5 @@ public class Main extends Activity {
    });
   });
  }
- protected void onDestroy(){generation++;worker.shutdownNow();super.onDestroy();}
+ protected void onDestroy(){stopAnimation();generation++;worker.shutdownNow();super.onDestroy();}
 }
