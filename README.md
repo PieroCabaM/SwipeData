@@ -8,7 +8,7 @@ Aplicación local para Android 11 o posterior. Instala SwipeData.apk y activa el
 - Abajo sobre un video abre el reproductor. También puedes tocar la barra de reproducción.
 - Archivos muestra tamaño y ubicación, la primera página de los PDF compatibles y la extensión de ZIP, RAR y otros archivos. No descomprime paquetes.
 - Revisar reúne ambas secciones. Desmarca lo que quieras conservar. La confirmación final borra definitivamente, sin papelera. Si el tamaño o la fecha cambian desde el análisis, se omite el archivo.
-- El progreso se mantiene durante la sesión. Al reiniciar se vuelve a analizar el almacenamiento.
+- El progreso se guarda en el dispositivo. Al volver se buscan archivos nuevos.
 
 ## Compilación
 
@@ -35,3 +35,9 @@ El tema oscuro combina una barra de título guinda, botones en relieve, iconos d
 La galería intenta mostrar imágenes animadas y recurre a fotogramas estáticos o miniaturas de Android si la lectura falla. Para videos prueba también el primer fotograma. Si no hay una vista disponible, pulsa **Reintentar**. Un archivo dañado, cifrado o inaccesible puede seguir sin mostrarse.
 
 **Sticker de WhatsApp** indica una carpeta de stickers reconocida. **Posible sticker de WhatsApp** identifica archivos WebP por el prefijo STK- o por un nombre de 43 caracteres seguido de = en rutas de WhatsApp. Esta estimación puede equivocarse. El filtro de stickers oculta ambas categorías. Desactívalo para revisarlas.
+
+## Continuar la revisión · 1.4.0
+
+Al abrir la app o volver desde segundo plano, se recuperan la sección activa, el elemento actual de cada sección, el historial de decisiones y las marcas pendientes. La galería muestra primero el elemento actual y a continuación las novedades que cumplen los filtros, incluso si tienen una fecha antigua. Si el elemento actual desapareció o terminaste la lista, verás primero las novedades.
+
+La base de datos privada identifica cada archivo por ruta, tamaño y fecha de modificación. Los archivos ausentes durante un análisis pierden su historial. Los que cambian de identidad vuelven a revisarse. Nada se elimina al reanudar. Al terminar, puedes buscar novedades o repetir la revisión visible si no hay marcas pendientes. La sesión de versiones anteriores a 1.4.0 no se puede recuperar.

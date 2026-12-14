@@ -24,10 +24,11 @@ public class Main extends Activity {
  static class Item {
   final File file;
   final long size,date;
-  final String ext;
+  final String ext,key;
   final boolean video,image,sticker,stickerFolder;
   Item(File f){
    file=f; size=f.length(); date=f.lastModified();
+   key=size+":"+date+":"+f.getAbsolutePath();
    String n=f.getName();
    ext=n.contains(".")?n.substring(n.lastIndexOf('.')+1).toLowerCase(Locale.ROOT):"";
    String path=f.getPath().toLowerCase(Locale.ROOT);
@@ -69,6 +70,7 @@ public class Main extends Activity {
  ExecutorService worker=Executors.newSingleThreadExecutor();
  volatile int generation;
  boolean started;
+ Dialog activeDialog;
  LinearLayout root;
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  Typeface pixel;
@@ -181,6 +183,94 @@ public class Main extends Activity {
    });
   }else if(!started){started=true; scan();}
  }
+ // Store the queue separately from individual decisions so a swipe only updates one row.
+ static class History {
+  final Map<String,Integer> order=new HashMap<>();
+  final LinkedHashSet<String> reviewed=new LinkedHashSet<>();
+  final Set<String> marked=new HashSet<>();
+  void restore(Deck d,String cursor,Set<Item> batch){
+   Map<String,Item> present=new HashMap<>();
+   for(Item i:d.all)present.put(i.key,i);
+   for(String id:reviewed){
+    Item i=present.get(id);
+    if(i!=null){d.seen.add(i);if(marked.contains(id))batch.add(i);}
+   }
+   // Stable sort keeps newly discovered files in the original date/size order.
+   d.all.sort(Comparator.comparingInt(i->i.key.equals(cursor)?-2:order.getOrDefault(i.key,-1)));
+   d.rebuild();
+  }
+ }
+ static final ExecutorService storage=Executors.newSingleThreadExecutor();
+ android.database.sqlite.SQLiteDatabase db;
+ long sequence;
+ String current(Deck d){return d.index<d.list.size()?d.list.get(d.index).key:"";}
+ void remember(){
+  getPreferences(MODE_PRIVATE).edit().putBoolean("documents",deck==files)
+   .putString("photoCursor",current(gallery)).putString("fileCursor",current(files)).apply();
+ }
+ void record(Item i,boolean seen,boolean marked){
+  if(db==null){saveError();return;}
+  long rank=seen?++sequence:0;
+  storage.execute(()->{
+   try{
+    db.execSQL("UPDATE queue SET reviewed=?,marked=? WHERE id=?",new Object[]{rank,marked?1:0,i.key});
+   }catch(android.database.SQLException e){saveError();}
+  });
+ }
+ void saveError(){
+  runOnUiThread(()->{if(!isDestroyed())message("No se pudo guardar el progreso. Comprueba el espacio disponible.");});
+ }
+ void resumeQueue(Deck g,Deck f,int token){
+  if(generation!=token)return;
+  SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+  LinkedHashSet<Item> batch=new LinkedHashSet<>();
+  History h=new History();
+  try{
+   if(db==null)db=getApplicationContext().openOrCreateDatabase("review.db",MODE_PRIVATE,null);
+   db.execSQL("CREATE TABLE IF NOT EXISTS queue(id TEXT PRIMARY KEY,position INTEGER,reviewed INTEGER,marked INTEGER)");
+   try(android.database.Cursor rows=db.rawQuery("SELECT id,position,reviewed,marked FROM queue ORDER BY reviewed",null)){
+    while(rows.moveToNext()){
+     String id=rows.getString(0);
+     h.order.put(id,rows.getInt(1));
+     if(rows.getLong(2)>0)h.reviewed.add(id);
+     sequence=Math.max(sequence,rows.getLong(2));
+     if(rows.getInt(3)!=0)h.marked.add(id);
+    }
+   }
+   g.all.sort((a,b)->Long.compare(b.date,a.date));
+   f.all.sort((a,b)->Long.compare(b.size,a.size));
+   h.restore(g,prefs.getString("photoCursor",""),batch);
+   h.restore(f,prefs.getString("fileCursor",""),batch);
+   if(token!=generation)return;
+   db.beginTransaction();
+   try(android.database.sqlite.SQLiteStatement put=db.compileStatement("INSERT OR IGNORE INTO queue VALUES(?,?,0,0)");
+       android.database.sqlite.SQLiteStatement move=db.compileStatement("UPDATE queue SET position=? WHERE id=?")){
+     for(Deck d:new Deck[]{g,f}){
+      int pos=0;
+      for(Item i:d.all){
+       Integer old=h.order.remove(i.key);
+       if(old==null){put.bindString(1,i.key);put.bindLong(2,pos);put.execute();}
+       else if(old!=pos){move.bindLong(1,pos);move.bindString(2,i.key);move.execute();}
+       pos++;
+      }
+     }
+    for(String missing:h.order.keySet())db.execSQL("DELETE FROM queue WHERE id=?",new Object[]{missing});
+    db.setTransactionSuccessful();
+   }finally{db.endTransaction();}
+  }catch(android.database.SQLException e){
+   saveError();g.rebuild();f.rebuild();
+  }
+  runOnUiThread(()->{
+   if(token!=generation||isDestroyed())return;
+   pending=batch;gallery=g;files=f;deck=prefs.getBoolean("documents",false)?f:g;show();
+  });
+ }
+
+ protected void onStop(){
+  if(activeDialog!=null){activeDialog.dismiss();activeDialog=null;}
+  super.onStop();
+  started=false;
+ }
  void scan(){
   reset(); center("Buscando archivos…"); int token=generation;
   worker.execute(()->{
@@ -200,14 +290,11 @@ public class Main extends Activity {
      Item i=new Item(child); (i.image||i.video?g:f).all.add(i);
     }
    }
-   g.all.sort((a,b)->Long.compare(b.date,a.date));
-   f.all.sort((a,b)->Long.compare(b.size,a.size));
    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
    g.hideStickers=prefs.getBoolean("hideStickers",true);
    g.allowed.addAll(prefs.getStringSet("gallery",Collections.emptySet()));
    f.allowed.addAll(prefs.getStringSet("files",Collections.emptySet()));
-   g.rebuild(); f.rebuild();
-   runOnUiThread(()->{if(token==generation){pending.clear(); gallery=g; files=f; deck=g; show();}});
+   storage.execute(()->resumeQueue(g,f,token));
   });
  }
  void tab(LinearLayout r,Deck d,String title){
@@ -237,7 +324,7 @@ public class Main extends Activity {
    .setMultiChoiceItems(labels,checked,(a,n,value)->checked[n]=value)
    .setNeutralButton("Ninguna",null).setNegativeButton("Cancelar",null)
    .setPositiveButton("Aplicar",null).create();
-  dialog.show();
+  activeDialog=dialog;dialog.show();
   Button toggle=dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
   Runnable update=()->{
    boolean any=false;
@@ -268,7 +355,7 @@ public class Main extends Activity {
   });
  }
  void show(){
-  reset();
+  remember();reset();
   LinearLayout top=row();
   top.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff630d2a,0xffa62344,0xff431124}));
   TextView title=headline("SwipeData",32,WHITE);
@@ -285,7 +372,23 @@ public class Main extends Activity {
   meter(pos,total);
   if(pos==total){
    center(total==0?"Sin resultados. Revisa el filtro.":"✓  Terminaste esta sección");
-   if(pending.isEmpty())action(row(),"Volver a buscar",WINE,WHITE,this::scan);
+   if(pending.isEmpty()){
+    action(row(),"Buscar nuevos",WINE,WHITE,this::scan);
+    if(pos>0)action(row(),"Revisar de nuevo",PANEL,WHITE,()->{
+     ArrayList<Item> resetItems=new ArrayList<>(deck.list);
+     storage.execute(()->{
+      if(db==null)return;
+      try{
+       db.beginTransaction();
+       try{
+        for(Item i:resetItems)db.execSQL("UPDATE queue SET reviewed=0,marked=0 WHERE id=?",new Object[]{i.key});
+        db.setTransactionSuccessful();
+       }finally{db.endTransaction();}
+      }catch(android.database.SQLException e){saveError();}
+     });
+     deck.seen.removeAll(resetItems);deck.rebuild();show();
+    });
+   }
    else action(row(),"Revisar selección",WINE,WHITE,this::review);
   }else{
    Item i=deck.list.get(pos);
@@ -343,11 +446,11 @@ public class Main extends Activity {
    action(buttons,"Eliminar",WINE,WHITE,4,()->decide(i,true));
    action(buttons,"Mantener",PANEL,WHITE,5,()->decide(i,false));
   }
-  if(pos>0)action(row(),"Deshacer",BG,DIM,6,()->{pending.remove(deck.undo());show();});
+  if(pos>0)action(row(),"Deshacer",BG,DIM,6,()->{Item last=deck.undo();pending.remove(last);record(last,false,false);show();});
   else root.addView(label("Revisa tu selección antes de borrar",13,DIM),-1,dp(48));
  }
  void decide(Item i,boolean remove){
-  if(remove)pending.add(i); deck.advance(); show();
+  if(remove)pending.add(i); deck.advance();record(i,true,remove); show();
  }
  Drawable imagePreview(File file) throws IOException {
   try{
@@ -432,7 +535,7 @@ public class Main extends Activity {
   VideoView video=new VideoView(this);frame.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
   layout.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
   TextView close=headline("Cerrar vídeo",24,WHITE); close.setBackground(button(WINE)); close.setOnClickListener(v->dialog.dismiss());layout.addView(close,-1,dp(56));
-  dialog.setContentView(layout);dialog.setOnDismissListener(d->video.stopPlayback());dialog.show();
+  dialog.setContentView(layout);dialog.setOnDismissListener(d->video.stopPlayback());activeDialog=dialog;dialog.show();
   video.setMediaController(new MediaController(dialog.getContext()));
   video.setOnErrorListener((player,what,extra)->{dialog.dismiss();message("No se pudo reproducir este formato");return true;});
   video.setVideoPath(i.file.getPath());video.start();
@@ -444,22 +547,23 @@ public class Main extends Activity {
   String[] names=new String[items.size()];boolean[] selected=new boolean[items.size()];
   Arrays.fill(selected,true);
   for(int n=0;n<items.size();n++)names[n]=items.get(n).file.getPath();
-  new AlertDialog.Builder(this).setCustomTitle(caption("Archivos para eliminar"))
+  activeDialog=new AlertDialog.Builder(this).setCustomTitle(caption("Archivos para eliminar"))
    .setMultiChoiceItems(names,selected,(d,n,checked)->selected[n]=checked)
    .setNegativeButton("Cancelar",null).setNeutralButton("Guardar selección",(d,w)->{apply(items,selected);show();})
    .setPositiveButton("Continuar",(d,w)->{
     apply(items,selected);show();if(pending.isEmpty())return;
-    new AlertDialog.Builder(this).setCustomTitle(caption("¿Eliminar "+pending.size()+" definitivamente?"))
+    activeDialog=new AlertDialog.Builder(this).setCustomTitle(caption("¿Eliminar "+pending.size()+" definitivamente?"))
      .setMessage("Se borrarán del celular sin pasar por la papelera. No podrás deshacerlo.")
      .setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(a,b)->erase()).show();
    }).show();
  }
  void apply(List<Item> items,boolean[] selected){
-  for(int n=0;n<items.size();n++)if(!selected[n])pending.remove(items.get(n));
+  for(int n=0;n<items.size();n++)if(!selected[n]){Item item=items.get(n);pending.remove(item);
+   storage.execute(()->{try{if(db!=null)db.execSQL("UPDATE queue SET marked=0 WHERE id=?",new Object[]{item.key});}catch(android.database.SQLException e){saveError();}});}
  }
  void erase(){
   reset(); center("Eliminando selección…");
-  Set<Item> batch=new HashSet<>(pending);
+  Deck original=gallery; Set<Item> batch=new HashSet<>(pending);
   worker.execute(()->{
    Set<Item> deleted=new HashSet<>();
    for(Item i:batch)try{if(i.delete())deleted.add(i);}catch(SecurityException ignored){}
@@ -469,10 +573,10 @@ public class Main extends Activity {
      d.all.removeAll(deleted);d.seen.removeAll(deleted);d.rebuild();
     }
     pending.removeAll(deleted);
-    if(started)show();
+    if(started&&gallery==original)show();
     message("Eliminados: "+deleted.size()+" · Sin borrar: "+(batch.size()-deleted.size()));
    });
   });
  }
- protected void onDestroy(){stopAnimation();generation++;worker.shutdownNow();super.onDestroy();}
+ protected void onDestroy(){stopAnimation();generation++;worker.shutdownNow();storage.execute(()->{if(db!=null)db.close();});super.onDestroy();}
 }
