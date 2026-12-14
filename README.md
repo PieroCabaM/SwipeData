@@ -1,6 +1,6 @@
 # SwipeData
 
-[Descargar APK para Android](https://github.com/PieroCabaM/SwipeData/releases/latest/download/SwipeData.apk)
+[Descargar APK para Android](./SwipeData.apk)
 
 Aplicación local para Android 11 o posterior. Instala SwipeData.apk y activa el acceso a todos los archivos en Ajustes. No requiere internet. Examina el almacenamiento compartido visible y las tarjetas montadas. Excluye archivos y directorios ocultos, enlaces simbólicos, almacenamiento privado y contenido exclusivamente en la nube.
 
