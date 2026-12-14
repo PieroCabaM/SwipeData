@@ -2,7 +2,7 @@ package app.desliza.local;
 import android.app.*;
 import android.content.*;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.*;
 import android.graphics.pdf.PdfRenderer;
 import android.media.ThumbnailUtils;
 import android.net.Uri;
@@ -20,7 +20,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class Main extends Activity {
- static final int BG=0xff101423, PANEL=0xff20273c, MINT=0xff83f6cb, RED=0xffff999a, WHITE=0xfff6f7ff, DIM=0xffb6bfd7;
+ static final int BG=0xff19171b, PANEL=0xff343136, RED=0xffff889b, WHITE=0xfffff5f4, DIM=0xffcfc5cb;
  static class Item {
   final File file;
   final long size,date;
@@ -67,8 +67,70 @@ public class Main extends Activity {
  boolean started;
  LinearLayout root;
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
- GradientDrawable box(int color){
-  GradientDrawable b=new GradientDrawable(); b.setColor(color); b.setCornerRadius(dp(20)); return b;
+ Typeface pixel;
+ static final int WINE=0xff841b38, LIGHT=0xffff8799, INK=0xff100e12;
+ // Two stepped edges, reversed for pressed buttons and recessed panels.
+ Drawable edge(int fill,boolean inset){
+  return new Drawable(){
+   Paint paint=new Paint();
+   public void draw(Canvas c){
+    Rect b=getBounds(); int u=dp(1);
+    int hi=fill==WINE?0xffe4617c:0xff79747c, lo=0xff070609;
+    paint.setColor(inset?hi:lo);c.drawRect(b,paint);
+    paint.setColor(inset?lo:hi);c.drawRect(b.left,b.top,b.right-u,b.bottom-u,paint);
+    paint.setColor(inset?0xff08070a:0xff211e24);c.drawRect(b.left+u,b.top+u,b.right-u,b.bottom-u,paint);
+    paint.setColor(fill);c.drawRect(b.left+2*u,b.top+2*u,b.right-2*u,b.bottom-2*u,paint);
+    if(fill==INK){
+     paint.setColor(0xff30282f);
+     for(int y=dp(8);y<b.height()-u;y+=dp(12))
+      for(int x=dp(8);x<b.width()-u;x+=dp(12))c.drawRect(x,y,x+u,y+u,paint);
+    }
+   }
+   public void setAlpha(int a){}
+   public void setColorFilter(ColorFilter f){}
+   public int getOpacity(){return PixelFormat.OPAQUE;}
+  };
+ }
+ Drawable button(int bg){
+  StateListDrawable states=new StateListDrawable();
+  states.addState(new int[]{android.R.attr.state_pressed},edge(0xff501528,true));
+  states.addState(new int[]{},edge(bg,false));return states;
+ }
+ TextView headline(String s,int size,int color){
+  TextView v=label(s,size,color);v.setTypeface(pixel);v.setMaxLines(1);v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  v.setAutoSizeTextTypeUniformWithConfiguration(13,size,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  return v;
+ }
+ // Twelve-bit rows keep the glyph edges aligned with the pixel grid.
+ static final int[][] GLYPHS={
+  {0,4095,2049,2305,2049,2065,2617,3445,4067,2049,4095,0},
+  {0,3840,2304,2558,2050,4095,2049,2049,2049,4095,0,0},
+  {4095,2049,1026,516,264,144,144,144,144,160,192,0},
+  {240,144,4095,0,1026,1170,1170,1170,1170,1026,1026,1022},
+  {0,0,256,768,1792,4095,4095,1792,768,256,0,0},
+  {0,0,32,48,56,4095,4095,56,48,32,0,0},
+  {0,0,256,768,2046,4095,1795,771,259,126,0,0},
+  {4064,2096,2088,2108,2052,2532,2052,2532,2052,2052,4092,0}
+ };
+ Drawable glyph(int id,int size,int tint){
+  Bitmap b=Bitmap.createBitmap(12,12,Bitmap.Config.ARGB_8888);
+  for(int y=0;y<12;y++)for(int x=0;x<12;x++)
+   if((GLYPHS[id][y]&(2048>>x))!=0)b.setPixel(x,y,tint);
+  BitmapDrawable d=new BitmapDrawable(getResources(),b);d.setFilterBitmap(false);
+  d.setBounds(0,0,dp(size),dp(size));return d;
+ }
+ void meter(int pos,int total){
+  View bar=new View(this){
+   Paint paint=new Paint();
+   protected void onDraw(Canvas c){
+    int u=dp(1),w=getWidth()-6*u,n=Math.max(1,w/dp(10));
+    for(int k=0;k<n;k++){
+     paint.setColor(total>0&&(long)k*total<(long)n*pos?0xffe34b69:0xff393239);
+     c.drawRect(3*u+k*w/n,3*u,3*u+(k+1)*w/n-u,getHeight()-3*u,paint);
+    }
+   }
+  };
+  bar.setBackground(edge(BG,true));root.addView(bar,-1,dp(14));
  }
  TextView label(String s,int size,int color){
   TextView v=new TextView(this); v.setText(s); v.setTextSize(size); v.setTextColor(color);
@@ -77,25 +139,34 @@ public class Main extends Activity {
  LinearLayout row(){
   LinearLayout r=new LinearLayout(this); root.addView(r,-1,dp(56)); return r;
  }
- void action(LinearLayout r,String s,int bg,int fg,Runnable fn){
-  TextView t=label(s,14,fg); t.setBackground(box(bg)); t.setOnClickListener(v->fn.run());
+ void action(LinearLayout r,String s,int bg,int fg,Runnable fn){action(r,s,bg,fg,-1,fn);}
+ void action(LinearLayout r,String s,int bg,int fg,int icon,Runnable fn){
+  TextView t=headline(s,icon==2?21:24,fg); t.setBackground(button(bg));
+  t.setPadding(dp(10),0,dp(10),0);
+  if(icon>=0){
+   Drawable g=glyph(icon,18,fg);t.setCompoundDrawablePadding(dp(5));
+   t.setCompoundDrawables(icon==5?null:g,null,icon==5?g:null,null);
+  }
+   t.setOnClickListener(v->fn.run());
   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1); p.setMargins(dp(3),dp(4),dp(3),dp(4)); r.addView(t,p);
  }
  void reset(){
   generation++;
-  root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
-  int p=dp(14); root.setPadding(p,p,p,p); ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true); root.setMinimumHeight(dp(580)); scroll.addView(root); setContentView(scroll);
+  root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackground(edge(BG,false));
+  int p=dp(10); root.setPadding(p,p,p,p); ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true); root.setMinimumHeight(dp(580)); scroll.addView(root); setContentView(scroll);
  }
  void center(String s){root.addView(label(s,18,WHITE),new LinearLayout.LayoutParams(-1,0,1));}
  protected void onCreate(Bundle b){
-  super.onCreate(b); getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG);
+  super.onCreate(b); pixel=Typeface.createFromAsset(getAssets(),"Jersey10.ttf"); getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG);
  }
  protected void onResume(){
   super.onResume();
   if(!Environment.isExternalStorageManager()){
-   started=false; reset(); root.addView(label("SwipeData",32,MINT));
+   started=false; reset(); root.addView(caption("SwipeData"));
+   ImageView logo=new ImageView(this);logo.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
+   root.addView(logo,-1,dp(128));
    center("Revisa tus fotos, videos y archivos.\n\nPara verlos y eliminar los que elijas, activa el acceso a todos los archivos y vuelve aquí.\n\nTodo se procesa en tu celular.");
-   action(row(),"Permitir acceso",MINT,BG,()->{
+   action(row(),"Permitir acceso",WINE,WHITE,()->{
     try{startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}
     catch(ActivityNotFoundException e){startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}
    });
@@ -131,9 +202,13 @@ public class Main extends Activity {
   });
  }
  void tab(LinearLayout r,Deck d,String title){
-  action(r,title,deck==d?MINT:PANEL,deck==d?BG:WHITE,()->{deck=d;show();});
+  action(r,title,deck==d?WINE:PANEL,WHITE,d==gallery?0:1,()->{deck=d;show();});
  }
  String extension(String ext){return ext.isEmpty()?"Sin extensión":"."+ext;}
+ TextView caption(String text){
+  TextView title=label(text,25,WHITE);title.setTypeface(pixel);title.setBackground(edge(WINE,false));
+  title.setPadding(dp(12),dp(10),dp(12),dp(10));return title;
+ }
  void filters(){
   Deck d=deck;
   TreeMap<String,Integer> counts=new TreeMap<>();
@@ -149,7 +224,7 @@ public class Main extends Activity {
    labels[n+offset]=extension(ext)+"  ("+counts.get(ext)+")";
    checked[n+offset]=d.allowed.isEmpty()||d.allowed.contains(ext);
   }
-  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Filtrar por extensión")
+  AlertDialog dialog=new AlertDialog.Builder(this).setCustomTitle(caption("Filtrar por extensión"))
    .setMultiChoiceItems(labels,checked,(a,n,value)->checked[n]=value)
    .setNeutralButton("Ninguna",null).setNegativeButton("Cancelar",null)
    .setPositiveButton("Aplicar",null).create();
@@ -186,37 +261,44 @@ public class Main extends Activity {
  void show(){
   reset();
   LinearLayout top=row();
-  TextView title=label("SwipeData",26,WHITE); title.setGravity(Gravity.CENTER_VERTICAL);
-  top.addView(title,new LinearLayout.LayoutParams(0,-1,1));
-  action(top,"Revisar · "+pending.size(),PANEL,pending.isEmpty()?DIM:RED,this::review);
+  top.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff630d2a,0xffa62344,0xff431124}));
+  TextView title=headline("SwipeData",32,WHITE);
+  Drawable disk=getApplicationInfo().loadIcon(getPackageManager());disk.setBounds(0,0,dp(34),dp(34));
+  title.setCompoundDrawables(disk,null,null,null);title.setCompoundDrawablePadding(dp(6));title.setPadding(dp(8),0,0,0); title.setGravity(Gravity.CENTER_VERTICAL);
+  top.addView(title,new LinearLayout.LayoutParams(0,-1,1.45f));
+  action(top,"Revisar · "+pending.size(),PANEL,pending.isEmpty()?WHITE:RED,3,this::review);
   LinearLayout tabs=row(); tab(tabs,gallery,"Fotos y videos"); tab(tabs,files,"Archivos");
   int count=deck.allowed.size();
   String summary=count==0?"Todas":count==1?extension(deck.allowed.iterator().next()):count+" extensiones";
-  action(row(),"Filtro · "+summary+(deck.hideStickers?" · Sin stickers":"")+"  ▾",PANEL,MINT,this::filters);
+  action(row(),"Filtro · "+summary+(deck.hideStickers?" · Sin stickers":""),BG,DIM,2,this::filters);
   int pos=deck.index,total=deck.list.size();
   root.addView(label((deck==gallery?"Más recientes":"Mayor tamaño")+"   ·   "+pos+" de "+total+" revisados",13,DIM),-1,dp(34));
-  ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-  progress.setMax(Math.max(1,total)); progress.setProgress(pos); progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MINT));
-  root.addView(progress,-1,dp(8));
+  meter(pos,total);
   if(pos==total){
    center(total==0?"Sin resultados. Revisa el filtro.":"✓  Terminaste esta sección");
-   if(pending.isEmpty())action(row(),"Volver a buscar",MINT,BG,this::scan);
-   else action(row(),"Revisar selección",RED,BG,this::review);
+   if(pending.isEmpty())action(row(),"Volver a buscar",WINE,WHITE,this::scan);
+   else action(row(),"Revisar selección",WINE,WHITE,this::review);
   }else{
    Item i=deck.list.get(pos);
-   FrameLayout card=new FrameLayout(this); card.setMinimumHeight(dp(175)); card.setBackground(box(PANEL)); card.setClipToOutline(true);
+   FrameLayout card=new FrameLayout(this); card.setMinimumHeight(dp(175)); card.setBackground(edge(INK,true));card.setPadding(dp(4),dp(4),dp(4),dp(4));
    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(175),1); p.setMargins(0,dp(10),0,dp(10)); root.addView(card,p);
    String type=i.ext.isEmpty()?"ARCHIVO":i.ext.toUpperCase(Locale.ROOT);
-   TextView info=label(type,30,MINT); card.addView(info,-1,-1);
+   TextView info=headline(type,40,LIGHT);
+   info.setPadding(dp(12),dp(12),dp(12),dp(12)); if(!i.image&&!i.video&&!i.ext.equals("pdf")){
+    LinearLayout filePanel=new LinearLayout(this);filePanel.setOrientation(LinearLayout.VERTICAL);
+    filePanel.setGravity(Gravity.CENTER);ImageView fileIcon=new ImageView(this);
+    fileIcon.setImageDrawable(glyph(7,60,LIGHT));filePanel.addView(fileIcon,dp(60),dp(60));
+    filePanel.addView(info,-1,dp(76));card.addView(filePanel,-1,-1);
+   }else card.addView(info,-1,-1);
    ImageView pic=new ImageView(this); pic.setScaleType(ImageView.ScaleType.FIT_CENTER); card.addView(pic,-1,-1);
    if(i.video||i.image||i.ext.equals("pdf")) preview(i,pic,info);
    if(i.video){
-    TextView play=label("▶   Desliza abajo para reproducir",14,WHITE); play.setBackground(box(0xcc101423));
+    TextView play=label("▶   Desliza abajo para reproducir",14,WHITE); play.setBackground(button(WINE));
     play.setOnClickListener(v->play(i)); card.addView(play,new FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM));
    }
-   TextView name=label(i.file.getName(),18,WHITE); name.setMaxLines(2); name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); root.addView(name);
+   TextView name=label(i.file.getName(),16,WHITE); name.setMaxLines(2); name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); root.addView(name);
    TextView meta=label(Formatter.formatFileSize(this,i.size)+"   ·   "+i.file.getParent(),13,DIM);
-   meta.setMaxLines(2); meta.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); root.addView(meta,-1,dp(44));
+   meta.setTypeface(Typeface.MONOSPACE);meta.setTextSize(12);meta.setMaxLines(2); meta.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); root.addView(meta,-1,dp(44));
    card.setOnTouchListener(new View.OnTouchListener(){
     float x,y;
     public boolean onTouch(View v,MotionEvent e){
@@ -237,10 +319,10 @@ public class Main extends Activity {
     }
    });
    LinearLayout buttons=row();
-   action(buttons,"←   Eliminar",RED,BG,()->decide(i,true));
-   action(buttons,"Mantener   →",MINT,BG,()->decide(i,false));
+   action(buttons,"Eliminar",WINE,WHITE,4,()->decide(i,true));
+   action(buttons,"Mantener",PANEL,WHITE,5,()->decide(i,false));
   }
-  if(pos>0)action(row(),"↶   Deshacer",BG,DIM,()->{pending.remove(deck.undo());show();});
+  if(pos>0)action(row(),"Deshacer",BG,DIM,6,()->{pending.remove(deck.undo());show();});
   else root.addView(label("Revisa tu selección antes de borrar",13,DIM),-1,dp(48));
  }
  void decide(Item i,boolean remove){
@@ -264,7 +346,7 @@ public class Main extends Activity {
      b.eraseColor(Color.WHITE);page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
     }
     runOnUiThread(()->{if(token==generation){info.setText("");pic.setImageBitmap(b);}});
-   }catch(Exception err){runOnUiThread(()->{if(token==generation){info.setTextSize(16);info.setText("Sin vista previa");}});}
+   }catch(Exception err){runOnUiThread(()->{if(token==generation){info.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);info.setTextSize(23);info.setText("Sin vista previa");}});}
   });
  }
  void play(Item i){
@@ -273,7 +355,7 @@ public class Main extends Activity {
   FrameLayout frame=new FrameLayout(this);
   VideoView video=new VideoView(this);frame.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
   layout.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
-  TextView close=label("Cerrar vídeo",16,MINT); close.setOnClickListener(v->dialog.dismiss());layout.addView(close,-1,dp(56));
+  TextView close=headline("Cerrar vídeo",24,WHITE); close.setBackground(button(WINE)); close.setOnClickListener(v->dialog.dismiss());layout.addView(close,-1,dp(56));
   dialog.setContentView(layout);dialog.setOnDismissListener(d->video.stopPlayback());dialog.show();
   video.setMediaController(new MediaController(dialog.getContext()));
   video.setOnErrorListener((player,what,extra)->{dialog.dismiss();message("No se pudo reproducir este formato");return true;});
@@ -286,12 +368,12 @@ public class Main extends Activity {
   String[] names=new String[items.size()];boolean[] selected=new boolean[items.size()];
   Arrays.fill(selected,true);
   for(int n=0;n<items.size();n++)names[n]=items.get(n).file.getPath();
-  new AlertDialog.Builder(this).setTitle("Archivos para eliminar")
+  new AlertDialog.Builder(this).setCustomTitle(caption("Archivos para eliminar"))
    .setMultiChoiceItems(names,selected,(d,n,checked)->selected[n]=checked)
    .setNegativeButton("Cancelar",null).setNeutralButton("Guardar selección",(d,w)->{apply(items,selected);show();})
    .setPositiveButton("Continuar",(d,w)->{
     apply(items,selected);show();if(pending.isEmpty())return;
-    new AlertDialog.Builder(this).setTitle("¿Eliminar "+pending.size()+" definitivamente?")
+    new AlertDialog.Builder(this).setCustomTitle(caption("¿Eliminar "+pending.size()+" definitivamente?"))
      .setMessage("Se borrarán del celular sin pasar por la papelera. No podrás deshacerlo.")
      .setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(a,b)->erase()).show();
    }).show();

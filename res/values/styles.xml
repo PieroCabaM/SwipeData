@@ -1,0 +1,17 @@
+<resources>
+ <style name="Desktop" parent="@android:style/Theme.Material.NoActionBar">
+  <item name="android:colorAccent">#FF8297</item>
+  <item name="android:windowBackground">#141215</item>
+  <item name="android:alertDialogTheme">@style/Popup</item>
+ </style>
+ <style name="Popup" parent="@android:style/Theme.Material.Dialog.Alert">
+  <item name="android:colorAccent">#FF8297</item>
+  <item name="android:windowBackground">#29252B</item>
+  <item name="android:fontFamily">monospace</item>
+  <item name="android:windowTitleStyle">@style/Caption</item>
+ </style>
+ <style name="Caption" parent="@android:style/TextAppearance.Material.Title">
+  <item name="android:background">#811B39</item>
+  <item name="android:textColor">#FFFFFF</item>
+ </style>
+</resources>

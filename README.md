@@ -25,3 +25,7 @@ En cada sección pulsa **Filtro**. Para ver solo ciertas extensiones, toca **Nin
 **Ocultar stickers de WhatsApp** viene activado en la galería. Identifica las carpetas WhatsApp Stickers y WhatsApp Business Stickers y los archivos WebP cuyo nombre empieza por STK-. Si tus stickers tienen otros nombres y ubicaciones, puedes desmarcar .webp, lo que ocultará también otras imágenes de ese formato.
 
 Cambiar el filtro conserva el progreso y la selección de borrado, incluidos los archivos que quedan ocultos. Comprueba la lista completa en **Revisar** antes de confirmar.
+
+## Interfaz 1.2.0
+
+El tema oscuro combina una barra de título guinda, botones en relieve, iconos de píxeles y un indicador de progreso segmentado. Los nombres y rutas usan fuentes del sistema. La fuente Jersey 10 se incluye con su licencia SIL Open Font License en assets/OFL.txt.

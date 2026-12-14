@@ -1,7 +1,7 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.desliza.local" android:versionCode="3" android:versionName="1.1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.desliza.local" android:versionCode="4" android:versionName="1.2.0">
  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34"/>
  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
- <application android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/icon" android:label="SwipeData" android:allowBackup="false">
+ <application android:theme="@style/Desktop" android:icon="@drawable/icon" android:label="SwipeData" android:allowBackup="false">
  <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
  <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
  </activity></application>
