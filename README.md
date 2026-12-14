@@ -17,3 +17,11 @@ En Linux con JDK 17, zip, Android SDK plataforma 34 y Build Tools 34.0.0, config
 ## Verificación manual
 
 Usa copias descartables de una foto, un vídeo, un PDF y un ZIP. Comprueba el permiso denegado y concedido, la reproducción, el cambio entre secciones, deshacer, desmarcar y cancelar. Confirma solo la eliminación de una copia y comprueba que se conservan las otras.
+
+## Filtros de la versión 1.1.0
+
+En cada sección pulsa **Filtro**. Para ver solo ciertas extensiones, toca **Ninguna**, marca las deseadas y pulsa **Aplicar**. Para recuperar todas, usa **Todas** cuando la lista esté desmarcada. Las preferencias se guardan por sección. Los recuentos incluyen todos los archivos encontrados antes de filtrar.
+
+**Ocultar stickers de WhatsApp** viene activado en la galería. Identifica las carpetas WhatsApp Stickers y WhatsApp Business Stickers y los archivos WebP cuyo nombre empieza por STK-. Si tus stickers tienen otros nombres y ubicaciones, puedes desmarcar .webp, lo que ocultará también otras imágenes de ese formato.
+
+Cambiar el filtro conserva el progreso y la selección de borrado, incluidos los archivos que quedan ocultos. Comprueba la lista completa en **Revisar** antes de confirmar.
