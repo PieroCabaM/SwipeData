@@ -146,7 +146,8 @@ public class Main extends Activity {
   {0,0,256,768,1792,4095,4095,1792,768,256,0,0},
   {0,0,32,48,56,4095,4095,56,48,32,0,0},
   {0,0,256,768,2046,4095,1795,771,259,126,0,0},
-  {4064,2096,2088,2108,2052,2532,2052,2532,2052,2052,4092,0}
+  {4064,2096,2088,2108,2052,2532,2052,2532,2052,2052,4092,0},
+  {0,1024,1536,1920,2016,2040,2040,2016,1920,1536,1024,0}
  };
  Drawable glyph(int id,int size,int tint){
   Bitmap b=Bitmap.createBitmap(12,12,Bitmap.Config.ARGB_8888);
@@ -391,7 +392,7 @@ public class Main extends Activity {
   bar.addView(art(PixelArt.DISK,32));
   TextView title=left(headline("SwipeData",34,WHITE));title.setPadding(dp(9),0,0,0);
   bar.addView(title,flexible());
-  TextView version=small("v1.5.0",0xffffd6dc);
+  TextView version=small("v1.6.0",0xffffd6dc);
   version.setGravity(Gravity.CENTER);version.setBackground(edge(0xff400f21,true));
   bar.addView(version,dp(62),dp(26));
  }
@@ -578,7 +579,7 @@ public class Main extends Activity {
   }else{
    Item i=deck.list.get(pos);
    FrameLayout card=new FrameLayout(this); card.setMinimumHeight(dp(175)); card.setBackground(edge(INK,true));card.setPadding(dp(4),dp(4),dp(4),dp(4));
-   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(175),1); p.setMargins(0,dp(10),0,dp(10)); root.addView(card,p);
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(175),1); p.setMargins(0,dp(10),0,dp(10)); root.addView(new SwipeZone(i,card),p);
    String type=i.ext.isEmpty()?"ARCHIVO":i.ext.toUpperCase(Locale.ROOT);
    TextView info=headline(type,40,LIGHT);
    info.setPadding(dp(12),dp(12),dp(12),dp(12)); if(!i.image&&!i.video&&!i.ext.equals("pdf")){
@@ -600,32 +601,9 @@ public class Main extends Activity {
     badge.setPadding(dp(9),0,dp(9),0);badge.setBackground(edge(WINE,false));
     card.addView(badge,new FrameLayout.LayoutParams(-2,dp(32),Gravity.TOP|Gravity.START));
    }
-   if(i.video){
-    TextView play=label("▶   Desliza abajo para reproducir",14,WHITE); play.setBackground(button(WINE));
-    play.setOnClickListener(v->play(i)); card.addView(play,new FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM));
-   }
    TextView name=label(i.file.getName(),16,WHITE); name.setMaxLines(2); name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); root.addView(name);
    TextView meta=label(Formatter.formatFileSize(this,i.size)+"   ·   "+i.file.getParent(),13,DIM);
    meta.setTypeface(Typeface.MONOSPACE);meta.setTextSize(12);meta.setMaxLines(2); meta.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); root.addView(meta,-1,dp(44));
-   card.setOnTouchListener(new View.OnTouchListener(){
-    float x,y;
-    public boolean onTouch(View v,MotionEvent e){
-     float dx=e.getRawX()-x,dy=e.getRawY()-y;
-     boolean horizontal=Math.abs(dx)>Math.abs(dy);
-     switch(e.getActionMasked()){
-      case MotionEvent.ACTION_DOWN:v.getParent().requestDisallowInterceptTouchEvent(true);x=e.getRawX();y=e.getRawY();break;
-      case MotionEvent.ACTION_MOVE:
-       v.setTranslationX(horizontal?dx:0); v.setRotation(horizontal?dx/Math.max(1,v.getWidth())*13:0);
-       v.setTranslationY(!horizontal&&i.video?Math.max(0,dy/3):0);break;
-      case MotionEvent.ACTION_UP:
-       if(horizontal&&Math.abs(dx)>v.getWidth()*.23f){decide(i,dx<0);return true;}
-       if(!horizontal&&dy>dp(60)&&i.video)play(i);
-       // Return the card to its starting position.
-      case MotionEvent.ACTION_CANCEL:v.animate().translationX(0).translationY(0).rotation(0).setDuration(150);break;
-     }
-     return true;
-    }
-   });
    LinearLayout buttons=row();
    action(buttons,"Eliminar",WINE,WHITE,4,()->decide(i,true));
    action(buttons,"Mantener",PANEL,WHITE,5,()->decide(i,false));
@@ -647,6 +625,128 @@ public class Main extends Activity {
   root.addView(footer,-1,dp(55));
   selectionBar();
  }
+ // Keep the touch surface and stamps fixed while the media card moves underneath.
+ final class SwipeZone extends FrameLayout {
+  final Item item;
+  final FrameLayout card;
+  final TextView remove,keep,watch,playHint;
+  final int slop;
+  float x,y;
+  boolean active;
+  TextView lastPulse;
+
+  SwipeZone(Item item,FrameLayout card){
+   super(Main.this);
+   this.item=item;this.card=card;
+   setTag("swipe-zone");
+   slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
+   addView(card,-1,-1);
+   if(item.video){
+    playHint=label("▶   Desliza abajo para reproducir",14,WHITE);
+    playHint.setBackground(button(WINE));
+    playHint.setOnClickListener(v->play(item));
+    addView(playHint,new FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM));
+   }else playHint=null;
+   remove=stamp("ELIMINAR",0xffff6379,4,Gravity.LEFT,-7);
+   keep=stamp("MANTENER",0xff65efad,5,Gravity.RIGHT,7);
+   watch=item.video?stamp("REPRODUCIR",0xff85dfff,8,Gravity.CENTER_HORIZONTAL,0):null;
+  }
+  TextView stamp(String name,int color,int icon,int side,int angle){
+   TextView v=headline(name,32,color);
+   v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   v.setAlpha(0);v.setRotation(angle);
+   v.setPadding(dp(12),0,dp(12),0);
+   boolean right=side==Gravity.RIGHT;
+   Drawable arrow=glyph(icon,20,color);
+   v.setCompoundDrawables(right?null:arrow,null,right?arrow:null,null);
+   v.setCompoundDrawablePadding(dp(6));
+   GradientDrawable face=new GradientDrawable();
+   face.setColor(0xf2100e15);face.setStroke(dp(3),color);
+   v.setBackground(face);
+   FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(angle==0?204:184),dp(54),Gravity.TOP|side);
+   lp.setMargins(dp(17),dp(item.sticker?51:25),dp(17),0);
+   addView(v,lp);
+   return v;
+  }
+  @Override public boolean onInterceptTouchEvent(MotionEvent e){
+   // A tap still reaches Play or Retry. A drag starting there belongs to the card.
+   switch(e.getActionMasked()){
+    case MotionEvent.ACTION_DOWN:
+     getParent().requestDisallowInterceptTouchEvent(true);
+     card.animate().cancel();
+     x=e.getX();y=e.getY();active=true;lastPulse=null;
+     feedback(null,0);move(0,0);
+     break;
+    case MotionEvent.ACTION_MOVE:
+     if(Math.max(Math.abs(e.getX()-x),Math.abs(e.getY()-y))>slop){
+      update(e);return true;
+     }
+     break;
+    case MotionEvent.ACTION_POINTER_DOWN:
+     cancel();return true;
+   }
+   return false;
+  }
+  void move(float dx,float dy){
+   card.setTranslationX(dx);card.setTranslationY(dy);
+   card.setRotation(dx/Math.max(1,getWidth())*13);
+  }
+  void feedback(TextView target,float fraction){
+   remove.setAlpha(target==remove?fraction:0);
+   keep.setAlpha(target==keep?fraction:0);
+   if(watch!=null){
+    watch.setAlpha(target==watch?fraction:0);
+    playHint.setAlpha(1-fraction);
+   }
+   if(target!=null){
+    float scale=.85f+.15f*fraction;
+    target.setScaleX(scale);target.setScaleY(scale);
+   }
+   // Re-arm away from the threshold so tiny hand movements don't repeat the tick.
+   if(fraction<.75f)lastPulse=null;
+   if(target!=null&&fraction>=1&&lastPulse!=target){
+    tick(this);
+    lastPulse=target;
+   }
+  }
+  TextView update(MotionEvent e){
+   float dx=e.getX()-x,dy=e.getY()-y;
+   boolean horizontal=Math.abs(dx)>Math.abs(dy);
+   float distance=horizontal?Math.abs(dx):dy;
+   float threshold=horizontal?getWidth()*.23f:dp(60);
+   TextView target=horizontal?(dx<0?remove:keep):watch;
+   if(distance<=slop||target==null){
+    move(0,0);feedback(null,0);return null;
+   }
+   move(horizontal?dx:0,horizontal?0:dy/3);
+   feedback(target,Math.min(1,(distance-slop)/Math.max(1,threshold-slop)));
+   return distance>=threshold?target:null;
+  }
+  void cancel(){
+   active=false;
+   feedback(null,0);
+   card.animate().translationX(0).translationY(0).rotation(0).setDuration(150);
+  }
+  @Override public boolean onTouchEvent(MotionEvent e){
+   if(!active)return true;
+   switch(e.getActionMasked()){
+    case MotionEvent.ACTION_MOVE:update(e);break;
+    case MotionEvent.ACTION_UP:
+     TextView choice=update(e);
+     if(choice==remove||choice==keep){
+      active=false;decide(item,choice==remove);
+     }else{
+      cancel();
+      if(choice!=null&&choice==watch)play(item);
+     }
+     break;
+    case MotionEvent.ACTION_CANCEL:
+    case MotionEvent.ACTION_POINTER_DOWN:cancel();break;
+   }
+   return true;
+  }
+ }
+ void tick(View surface){surface.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
  void decide(Item i,boolean remove){
   if(remove)pending.add(i); deck.advance();record(i,true,remove); show();
  }

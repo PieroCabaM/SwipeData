@@ -1,6 +1,14 @@
 # SwipeData
 
-[Descargar SwipeData 1.5.0 para Android](https://raw.githubusercontent.com/PieroCabaM/SwipeData/v1.5.0/SwipeData.apk)
+[Descargar SwipeData 1.6.0 para Android](https://raw.githubusercontent.com/PieroCabaM/SwipeData/v1.6.0/SwipeData.apk)
+
+## Indicadores al deslizar · 1.6.0
+
+Los sellos pixelados se vuelven más visibles al deslizar. Al alcanzar el umbral, el teléfono da un toque breve si la respuesta háptica está habilitada. Suelta para marcar a la izquierda (rojo), conservar a la derecha (verde) o reproducir un video hacia abajo (azul). Si vuelves al centro antes de soltar, cancelas el gesto. La eliminación definitiva sigue requiriendo confirmación en **Revisar**.
+
+Ejemplo con un archivo de prueba en Android simulado, a mitad del gesto y al llegar al umbral.
+
+<img src="docs/swipe-partial.png" width="240" alt="Sello de mantener a media intensidad"> <img src="docs/swipe-keep.png" width="240" alt="Sello de mantener al alcanzar el umbral"> <img src="docs/swipe-remove.png" width="240" alt="Sello de eliminar al deslizar a la izquierda">
 
 ## Inicio y selección · 1.5.0
 
@@ -41,7 +49,7 @@ do
 done
 ```
 
-La prueba de navegación en `tests/android/NavTest.java` usa JUnit 4 y Robolectric 4.14.1 con Android 15, recursos de la app y gráficos nativos. No incluye el sustituto de MimeTypeMap.
+Las pruebas de navegación y gestos de `tests/android/` usan JUnit 4 y Robolectric 4.14.1 con Android 15, recursos de la app y gráficos nativos. No incluyen el sustituto de MimeTypeMap.
 
 ## Verificación manual
 
