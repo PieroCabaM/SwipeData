@@ -147,7 +147,8 @@ public class Main extends Activity {
   {0,0,32,48,56,4095,4095,56,48,32,0,0},
   {0,0,256,768,2046,4095,1795,771,259,126,0,0},
   {4064,2096,2088,2108,2052,2532,2052,2532,2052,2052,4092,0},
-  {0,1024,1536,1920,2016,2040,2040,2016,1920,1536,1024,0}
+  {0,1024,1536,1920,2016,2040,2040,2016,1920,1536,1024,0},
+  {1008,1544,2116,2340,2548,2340,2116,1544,1020,14,7,3}
  };
  Drawable glyph(int id,int size,int tint){
   Bitmap b=Bitmap.createBitmap(12,12,Bitmap.Config.ARGB_8888);
@@ -392,7 +393,7 @@ public class Main extends Activity {
   bar.addView(art(PixelArt.DISK,32));
   TextView title=left(headline("SwipeData",34,WHITE));title.setPadding(dp(9),0,0,0);
   bar.addView(title,flexible());
-  TextView version=small("v1.6.0",0xffffd6dc);
+  TextView version=small("v1.7.0",0xffffd6dc);
   version.setGravity(Gravity.CENTER);version.setBackground(edge(0xff400f21,true));
   bar.addView(version,dp(62),dp(26));
  }
@@ -556,6 +557,7 @@ public class Main extends Activity {
  void show(){
   remember();reset();reviewing=true;reviewHeader();
   int pos=deck.index,total=deck.list.size();
+  SwipeZone zone=null;
   if(pos==total){
    center(total==0?"Sin resultados. Revisa el filtro.":"✓  Terminaste esta sección");
    if(pending.isEmpty()){
@@ -579,7 +581,8 @@ public class Main extends Activity {
   }else{
    Item i=deck.list.get(pos);
    FrameLayout card=new FrameLayout(this); card.setMinimumHeight(dp(175)); card.setBackground(edge(INK,true));card.setPadding(dp(4),dp(4),dp(4),dp(4));
-   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(175),1); p.setMargins(0,dp(10),0,dp(10)); root.addView(new SwipeZone(i,card),p);
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(175),1); p.setMargins(0,dp(10),0,dp(10)); ImageView pic=new ImageView(this);
+   zone=new SwipeZone(i,card,pic);root.addView(zone,p);
    String type=i.ext.isEmpty()?"ARCHIVO":i.ext.toUpperCase(Locale.ROOT);
    TextView info=headline(type,40,LIGHT);
    info.setPadding(dp(12),dp(12),dp(12),dp(12)); if(!i.image&&!i.video&&!i.ext.equals("pdf")){
@@ -587,7 +590,7 @@ public class Main extends Activity {
     filePanel.setGravity(Gravity.CENTER);filePanel.addView(art(i.kind.ordinal(),76));
     filePanel.addView(info,-1,dp(76));card.addView(filePanel,-1,-1);
    }else card.addView(info,-1,-1);
-   ImageView pic=new ImageView(this); pic.setScaleType(ImageView.ScaleType.FIT_CENTER); card.addView(pic,-1,-1);
+   pic.setScaleType(ImageView.ScaleType.FIT_CENTER); card.addView(pic,-1,-1);
    if(i.video||i.image||i.ext.equals("pdf")){
     TextView retry=headline("Reintentar",21,WHITE);retry.setBackground(button(WINE));
     retry.setVisibility(View.GONE);
@@ -601,9 +604,18 @@ public class Main extends Activity {
     badge.setPadding(dp(9),0,dp(9),0);badge.setBackground(edge(WINE,false));
     card.addView(badge,new FrameLayout.LayoutParams(-2,dp(32),Gravity.TOP|Gravity.START));
    }
-   TextView name=label(i.file.getName(),16,WHITE); name.setMaxLines(2); name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); root.addView(name);
-   TextView meta=label(Formatter.formatFileSize(this,i.size)+"   ·   "+i.file.getParent(),13,DIM);
-   meta.setTypeface(Typeface.MONOSPACE);meta.setTextSize(12);meta.setMaxLines(2); meta.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); root.addView(meta,-1,dp(44));
+   LinearLayout details=new LinearLayout(this);details.setGravity(Gravity.CENTER_VERTICAL);
+   TextView name=left(label(i.file.getName(),16,WHITE));
+   name.setPadding(dp(4),0,dp(8),0);name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+   details.addView(name,flexible());
+   TextView weight=headline(amount(i.size),22,LIGHT);weight.setTag("file-size");
+   weight.setContentDescription("Tamaño del archivo: "+amount(i.size));
+   weight.setBackground(edge(0xff321924,true));weight.setPadding(dp(6),0,dp(6),0);
+   details.addView(weight,dp(110),dp(34));
+   root.addView(details,-1,dp(38));
+   TextView meta=small(i.file.getParent(),DIM);
+   meta.setPadding(dp(4),0,dp(4),0);meta.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+   root.addView(meta,-1,dp(28));
    LinearLayout buttons=row();
    action(buttons,"Eliminar",WINE,WHITE,4,()->decide(i,true));
    action(buttons,"Mantener",PANEL,WHITE,5,()->decide(i,false));
@@ -614,6 +626,10 @@ public class Main extends Activity {
   undo.setBackground(button(BG));undo.setEnabled(pos>0);undo.setAlpha(pos>0?1f:.45f);
   undo.setOnClickListener(v->{Item last=deck.undo();pending.remove(last);record(last,false,false);show();});
   footer.addView(undo,dp(90),dp(48));
+  if(zone!=null&&zone.item.image){
+   SwipeZone current=zone;
+   action(footer,"Ampliar foto",PANEL,WHITE,9,()->openPhoto(current.item,current.pic));
+  }else{
   String hint=deck.hideStickers?"Sin stickers":deck.kind==null?"Todas las extensiones":deck.kind.label;
   if(!deck.allowed.isEmpty()){
    ArrayList<String> extensions=new ArrayList<>();
@@ -622,6 +638,7 @@ public class Main extends Activity {
   }
   TextView tip=small(hint,DIM);
   tip.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);tip.setPadding(dp(8),0,dp(5),0);footer.addView(tip,flexible());
+  }
   root.addView(footer,-1,dp(55));
   selectionBar();
  }
@@ -629,15 +646,17 @@ public class Main extends Activity {
  final class SwipeZone extends FrameLayout {
   final Item item;
   final FrameLayout card;
+  final ImageView pic;
+  boolean tapCandidate;
   final TextView remove,keep,watch,playHint;
   final int slop;
   float x,y;
   boolean active;
   TextView lastPulse;
 
-  SwipeZone(Item item,FrameLayout card){
+  SwipeZone(Item item,FrameLayout card,ImageView pic){
    super(Main.this);
-   this.item=item;this.card=card;
+   this.item=item;this.card=card;this.pic=pic;
    setTag("swipe-zone");
    slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
    addView(card,-1,-1);
@@ -649,7 +668,8 @@ public class Main extends Activity {
    }else playHint=null;
    remove=stamp("ELIMINAR",0xffff6379,4,Gravity.LEFT,-7);
    keep=stamp("MANTENER",0xff65efad,5,Gravity.RIGHT,7);
-   watch=item.video?stamp("REPRODUCIR",0xff85dfff,8,Gravity.CENTER_HORIZONTAL,0):null;
+   watch=item.image?stamp("AMPLIAR",0xff85dfff,9,Gravity.CENTER_HORIZONTAL,0):
+     item.video?stamp("REPRODUCIR",0xff85dfff,8,Gravity.CENTER_HORIZONTAL,0):null;
   }
   TextView stamp(String name,int color,int icon,int side,int angle){
    TextView v=headline(name,32,color);
@@ -674,7 +694,7 @@ public class Main extends Activity {
     case MotionEvent.ACTION_DOWN:
      getParent().requestDisallowInterceptTouchEvent(true);
      card.animate().cancel();
-     x=e.getX();y=e.getY();active=true;lastPulse=null;
+     x=e.getX();y=e.getY();active=true;lastPulse=null;tapCandidate=item.image;
      feedback(null,0);move(0,0);
      break;
     case MotionEvent.ACTION_MOVE:
@@ -696,7 +716,7 @@ public class Main extends Activity {
    keep.setAlpha(target==keep?fraction:0);
    if(watch!=null){
     watch.setAlpha(target==watch?fraction:0);
-    playHint.setAlpha(1-fraction);
+    if(playHint!=null)playHint.setAlpha(1-fraction);
    }
    if(target!=null){
     float scale=.85f+.15f*fraction;
@@ -711,6 +731,7 @@ public class Main extends Activity {
   }
   TextView update(MotionEvent e){
    float dx=e.getX()-x,dy=e.getY()-y;
+   if(Math.hypot(dx,dy)>slop)tapCandidate=false;
    boolean horizontal=Math.abs(dx)>Math.abs(dy);
    float distance=horizontal?Math.abs(dx):dy;
    float threshold=horizontal?getWidth()*.23f:dp(60);
@@ -737,7 +758,8 @@ public class Main extends Activity {
       active=false;decide(item,choice==remove);
      }else{
       cancel();
-      if(choice!=null&&choice==watch)play(item);
+      if(item.image&&(tapCandidate||choice==watch))openPhoto(item,pic);
+      else if(item.video&&choice==watch)play(item);
      }
      break;
     case MotionEvent.ACTION_CANCEL:
@@ -758,13 +780,12 @@ public class Main extends Activity {
    });
   }catch(IOException|RuntimeException failed){
    // Older decoders may still recover a static frame.
-   BitmapFactory.Options opts=new BitmapFactory.Options();
-   opts.inJustDecodeBounds=true;
-   BitmapFactory.decodeFile(file.getPath(),opts);
-   opts.inJustDecodeBounds=false;opts.inSampleSize=1;
-   while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>1200)opts.inSampleSize*=2;
-   Bitmap frame=BitmapFactory.decodeFile(file.getPath(),opts);
-   if(frame!=null)return new BitmapDrawable(getResources(),frame);
+   try{
+    Bitmap frame=decodeFrame(file,1200,1500000);
+    if(frame!=null)return new BitmapDrawable(getResources(),frame);
+   }catch(IOException|RuntimeException unavailable){
+    // Try the system thumbnail below.
+   }
    return new BitmapDrawable(getResources(),ThumbnailUtils.createImageThumbnail(file,new Size(640,640),null));
   }
  }
@@ -823,6 +844,104 @@ public class Main extends Activity {
      info.setPadding(dp(8),0,dp(8),dp(i.video?78:50));
      info.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);
      info.setTextSize(21);info.setText(reason);retry.setVisibility(View.VISIBLE);
+    });
+   }
+  });
+ }
+ // Some providers reject the direct file decoder but still support stream reads.
+ Bitmap decodeFrame(File file,int maxSide,long pixels) throws IOException {
+  BitmapFactory.Options opts=new BitmapFactory.Options();
+  opts.inJustDecodeBounds=true;
+  try(InputStream in=new BufferedInputStream(new FileInputStream(file))){
+   BitmapFactory.decodeStream(in,null,opts);
+  }
+  int w=opts.outWidth,h=opts.outHeight;
+  if(w<=0||h<=0)return null;
+  opts.inJustDecodeBounds=false;opts.inSampleSize=1;
+  while(Math.max(w,h)/opts.inSampleSize>maxSide||
+        (long)(w/opts.inSampleSize)*(h/opts.inSampleSize)>pixels)opts.inSampleSize*=2;
+  try(InputStream in=new BufferedInputStream(new FileInputStream(file))){
+   return BitmapFactory.decodeStream(in,null,opts);
+  }
+ }
+ Drawable detailImage(File file) throws IOException {
+  // Limit memory use on large photos, especially animated stickers.
+  long budget=Math.min(12000000L,Runtime.getRuntime().maxMemory()/20);
+  try{
+   return ImageDecoder.decodeDrawable(ImageDecoder.createSource(file),(decoder,header,source)->{
+    Size size=header.getSize();
+    int w=size.getWidth(),h=size.getHeight();
+    long pixels=header.isAnimated()?Math.min(budget,2400000L):budget;
+    double factor=Math.min(4096d/Math.max(w,h),Math.sqrt(pixels/((double)w*h)));
+    if(factor<1)decoder.setTargetSize(Math.max(1,(int)(w*factor)),Math.max(1,(int)(h*factor)));
+   });
+  }catch(IOException|RuntimeException error){
+   Bitmap frame=decodeFrame(file,4096,budget);
+   if(frame==null)throw error;
+   return new BitmapDrawable(getResources(),frame);
+  }
+ }
+ void openPhoto(Item item,ImageView preview){
+  if(!item.image||isFinishing()||isDestroyed()||(activeDialog!=null&&activeDialog.isShowing()))return;
+  Dialog dialog=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
+  LinearLayout viewer=column();viewer.setBackgroundColor(INK);
+  LinearLayout bar=new LinearLayout(this);
+  bar.setBackground(edge(WINE,false));bar.setGravity(Gravity.CENTER_VERTICAL);
+  bar.setPadding(dp(12),dp(4),dp(6),dp(4));
+  TextView title=left(headline(item.file.getName(),22,WHITE));
+  title.setPadding(0,0,dp(10),0);bar.addView(title,flexible());
+  TextView close=headline("Cerrar",21,WHITE);close.setBackground(button(PANEL));
+  close.setOnClickListener(v->dialog.dismiss());bar.addView(close,dp(76),dp(48));
+  viewer.addView(bar,-1,dp(56));
+
+  FrameLayout stage=new FrameLayout(this);viewer.addView(stage,slot(0,1));
+  TextView status=label("Cargando foto…",16,DIM);
+  stage.addView(status,-1,-1);
+  TextView level=small("100 %",LIGHT);level.setGravity(Gravity.CENTER);
+  ZoomPhoto photo=new ZoomPhoto(this,level);photo.setTag("photo-zoom");
+  photo.setContentDescription(item.file.getName());
+  stage.addView(photo,-1,-1);
+  TextView tip=label("Pellizca para ampliar o reducir · Doble toque para alternar",12,DIM);
+  tip.setPadding(dp(8),0,dp(8),0);viewer.addView(tip,-1,dp(38));
+  LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);
+  controls.setBackgroundColor(BG);controls.setPadding(dp(4),0,dp(4),0);
+  action(controls,"−",PANEL,WHITE,()->photo.step(.5f));
+  controls.getChildAt(0).setContentDescription("Reducir");
+  controls.addView(level,dp(64),dp(48));
+  action(controls,"+",PANEL,WHITE,()->photo.step(2));
+  controls.getChildAt(2).setContentDescription("Ampliar");
+  action(controls,"Ajustar",WINE,WHITE,photo::fit);
+  viewer.addView(controls,-1,dp(56));
+
+  // Display a separate wrapper for the thumbnail until a larger decode is ready.
+  if(preview.getDrawable() instanceof BitmapDrawable){
+   Bitmap bitmap=((BitmapDrawable)preview.getDrawable()).getBitmap();
+   photo.display(new BitmapDrawable(getResources(),bitmap));
+   status.setText("");
+  }
+  dialog.setContentView(viewer);
+  dialog.setOnDismissListener(d->{
+   photo.display(null);
+   if(activeDialog==dialog)activeDialog=null;
+  });
+  activeDialog=dialog;dialog.show();
+  int token=generation;
+  worker.execute(()->{
+   if(token!=generation)return;
+   try{
+    Drawable image=detailImage(item.file);
+    runOnUiThread(()->{
+     if(token!=generation||!dialog.isShowing())return;
+     status.setText("");photo.display(image);
+    });
+   }catch(IOException|RuntimeException error){
+    runOnUiThread(()->{
+     if(token!=generation||!dialog.isShowing())return;
+     if(photo.getDrawable()==null&&preview.getDrawable() instanceof BitmapDrawable){
+      photo.display(new BitmapDrawable(getResources(),((BitmapDrawable)preview.getDrawable()).getBitmap()));
+     }
+     if(photo.getDrawable()==null)status.setText("No se pudo abrir la foto");
+     else{status.setText("");tip.setText("Vista previa · Resolución limitada");}
     });
    }
   });

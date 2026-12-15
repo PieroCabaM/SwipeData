@@ -28,7 +28,13 @@ import static org.junit.Assert.*;
 public class SwipeTest {
     // Keep the real view hierarchy and event handling, without opening media or storage.
     public static class TestActivity extends Main {
-        Item played;
+        Item played,opened;
+        int openCount;
+        @Override void openPhoto(Item item,ImageView preview) {
+            assertNotNull("The viewer needs the current card preview",preview);
+            opened=item;
+            openCount++;
+        }
         int ticks;
         @Override void tick(View surface) { ticks++; }
         @Override void play(Item item) { played=item; }
@@ -58,6 +64,10 @@ public class SwipeTest {
         assertNotNull("The review needs an interactive swipe zone",zone);
         assertTrue(zone.getWidth()>0);
         assertTrue(zone.getHeight()>0);
+        TextView size=app.screen.findViewWithTag("file-size");
+        assertNotNull("Expected a size label for the current file",size);
+        assertEquals(View.VISIBLE,size.getVisibility());
+        assertTrue(size.getText().toString().contains(app.amount(first.size)));
         downTime=eventTime=SystemClock.uptimeMillis();
     }
 
@@ -98,6 +108,15 @@ public class SwipeTest {
         assertEquals(0,app.deck.index);
         assertTrue(app.pending.isEmpty());
         assertNull(app.played);
+        assertEquals(0,app.openCount);
+    }
+
+    private void onlyCurrentPhotoOpened() {
+        assertSame(first,app.opened);
+        assertEquals(1,app.openCount);
+        assertNull(app.played);
+        assertEquals(0,app.deck.index);
+        assertTrue(app.pending.isEmpty());
     }
 
     @Test public void leftFadesInAndMarksOnlyOnRelease() {
@@ -115,6 +134,7 @@ public class SwipeTest {
         send(MotionEvent.ACTION_UP,-.24f,0);
         settle();
         assertEquals(1,app.deck.index);
+        assertEquals(0,app.openCount);
         assertTrue(app.pending.contains(first));
         assertEquals(8192,app.pending.bytes());
     }
@@ -130,6 +150,7 @@ public class SwipeTest {
         send(MotionEvent.ACTION_UP,.25f,0);
         settle();
         assertEquals(1,app.deck.index);
+        assertEquals(0,app.openCount);
         assertTrue(app.pending.isEmpty());
     }
 
@@ -183,6 +204,7 @@ public class SwipeTest {
         send(MotionEvent.ACTION_UP,.02f,61);
         settle();
         assertSame(first,app.played);
+        assertEquals(0,app.openCount);
         assertEquals(0,app.deck.index);
         assertTrue(app.pending.isEmpty());
     }
@@ -196,12 +218,89 @@ public class SwipeTest {
         untouched();
     }
 
-    @Test public void photoCannotBePlayed() {
+    @Test public void swipeDownOpensPhotoOnlyAfterRelease() {
         open("sample.jpg");
+        assertNull(find(zone,"REPRODUCIR"));
+        assertEquals(0,alpha("AMPLIAR"),.001);
+        send(MotionEvent.ACTION_DOWN,0,0);
+        send(MotionEvent.ACTION_MOVE,0,35);
+        float partial=alpha("AMPLIAR");
+        assertTrue(partial>0 && partial<1);
+        send(MotionEvent.ACTION_MOVE,0,61);
+        assertTrue(alpha("AMPLIAR")>partial);
+        untouched();
+        send(MotionEvent.ACTION_UP,0,61);
+        settle();
+        onlyCurrentPhotoOpened();
+    }
+
+    @Test public void tapOnPhotoOpensViewer() {
+        open("sample.webp");
+        send(MotionEvent.ACTION_DOWN,0,0);
+        untouched();
+        send(MotionEvent.ACTION_UP,0,0);
+        settle();
+        onlyCurrentPhotoOpened();
+    }
+
+    @Test public void photoHintIsVisibleAndClickable() {
+        open("sample.png");
+        TextView hint=find(app.screen,"Ampliar foto");
+        assertNotNull("Photo hint should be a visible button",hint);
+        assertEquals(View.VISIBLE,hint.getVisibility());
+        assertTrue(hint.getAlpha()>0 && hint.isClickable());
+        assertTrue(hint.performClick());
+        settle();
+        onlyCurrentPhotoOpened();
+    }
+
+    @Test public void shortDownwardDragIsNotAPhotoTap() {
+        open("sample.jpg");
+        send(MotionEvent.ACTION_DOWN,0,0);
+        send(MotionEvent.ACTION_MOVE,0,59);
+        send(MotionEvent.ACTION_UP,0,59);
+        settle();
+        untouched();
+    }
+
+    @Test public void cancelledDownwardDragDoesNotOpenPhoto() {
+        open("sample.jpg");
+        send(MotionEvent.ACTION_DOWN,0,0);
+        send(MotionEvent.ACTION_MOVE,0,75);
+        assertTrue(alpha("AMPLIAR")>0);
+        send(MotionEvent.ACTION_CANCEL,0,75);
+        settle();
+        untouched();
+        assertEquals(0,alpha("AMPLIAR"),.001);
+    }
+
+    @Test public void photoSwipeRightKeepsInsteadOfOpening() {
+        open("sample.jpg");
+        send(MotionEvent.ACTION_DOWN,0,0);
+        send(MotionEvent.ACTION_MOVE,.27f,0);
+        send(MotionEvent.ACTION_UP,.27f,0);
+        settle();
+        assertEquals(1,app.deck.index);
+        assertEquals(0,app.openCount);
+        assertTrue(app.pending.isEmpty());
+    }
+
+    @Test public void documentSwipeDoesNotOpenPhotoOrPlayer() {
+        open("contract.pdf");
+        assertNull(find(app.screen,"Ampliar foto"));
+        assertNull(find(zone,"AMPLIAR"));
         assertNull(find(zone,"REPRODUCIR"));
         send(MotionEvent.ACTION_DOWN,0,0);
         send(MotionEvent.ACTION_MOVE,0,90);
         send(MotionEvent.ACTION_UP,0,90);
+        settle();
+        untouched();
+    }
+
+    @Test public void documentTapDoesNotOpenPhotoOrPlayer() {
+        open("contract.pdf");
+        send(MotionEvent.ACTION_DOWN,0,0);
+        send(MotionEvent.ACTION_UP,0,0);
         settle();
         untouched();
     }

@@ -1,6 +1,16 @@
 # SwipeData
 
-[Descargar SwipeData 1.6.0 para Android](https://raw.githubusercontent.com/PieroCabaM/SwipeData/v1.6.0/SwipeData.apk)
+[Descargar SwipeData 1.7.0 para Android](https://raw.githubusercontent.com/PieroCabaM/SwipeData/v1.7.0/SwipeData.apk)
+
+## Fotos y tamaño de archivo · 1.7.0
+
+El tamaño del archivo actual aparece junto a su nombre en la tarjeta de revisión. La barra inferior sigue mostrando el total marcado en todas las categorías.
+
+Toca la foto, pulsa **Ampliar foto** o desliza hacia abajo para abrir el visor. Usa dos dedos o los botones **+** y **−** para cambiar el aumento entre 1× y 8×. Arrastra para explorar la imagen ampliada. Un doble toque alterna entre el encuadre completo y una vista ampliada. **Ajustar** encuadra toda la foto. **Cerrar** vuelve a la misma tarjeta sin modificar la selección. Deslizar hacia abajo en un video sigue iniciando la reproducción.
+
+El visor pide una versión de más detalle cuando está disponible. El nivel de detalle depende de la resolución original y de la memoria del celular. El porcentaje se refiere al encuadre inicial. Capturas de Android simulado con una imagen de prueba.
+
+<img src="docs/photo.png" width="280" alt="Peso individual y acceso al visor"> <img src="docs/zoom.png" width="280" alt="Visor ampliado al 200 %">
 
 ## Indicadores al deslizar · 1.6.0
 
@@ -27,7 +37,7 @@ Vistas de Android generadas con datos de ejemplo en Robolectric.
 Aplicación local para Android 11 o posterior. Instala SwipeData.apk y activa el acceso a todos los archivos en Ajustes. No requiere internet. Examina el almacenamiento compartido visible y las tarjetas montadas. Excluye archivos y directorios ocultos, enlaces simbólicos, almacenamiento privado y contenido exclusivamente en la nube.
 
 - Izquierda marca para eliminar. Derecha conserva. Deshacer vuelve al elemento anterior de la sección.
-- Abajo sobre un video abre el reproductor. También puedes tocar la barra de reproducción.
+- Abajo abre el visor en fotos y el reproductor en videos. También puedes tocar la barra de reproducción.
 - Archivos muestra tamaño y ubicación, la primera página de los PDF compatibles y la extensión de ZIP, RAR y otros archivos. No descomprime paquetes.
 - Revisar reúne ambas secciones. Desmarca lo que quieras conservar. La confirmación final borra definitivamente, sin papelera. Si el tamaño o la fecha cambian desde el análisis, se omite el archivo.
 - El progreso se guarda en el dispositivo. Al volver se buscan archivos nuevos.
