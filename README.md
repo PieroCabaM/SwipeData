@@ -1,6 +1,20 @@
 # SwipeData
 
-[Descargar APK para Android](./SwipeData.apk)
+[Descargar SwipeData 1.5.0 para Android](https://raw.githubusercontent.com/PieroCabaM/SwipeData/v1.5.0/SwipeData.apk)
+
+## Inicio y selección · 1.5.0
+
+Tras buscar los archivos, SwipeData muestra el menú de inicio. **Continuar** recupera la última revisión y **Inicio** vuelve al menú. La primera vez, toca **Empezar**.
+
+- Elige **Fotos**, **Videos**, **Documentos**, **Comprimidos**, **Audio** u **Otros**. El número de cada categoría indica cuántos elementos quedan por revisar. Estos accesos sustituyen el filtro de extensiones de su sección y respetan la preferencia de ocultar stickers.
+- Para combinar formatos, pulsa **Filtrar por extensión** y elige la sección. Con todas las extensiones marcadas puedes volver a la galería o al conjunto de archivos completo.
+- La barra inferior suma los archivos marcados en todas las categorías y su tamaño al analizarlos. Es una estimación del espacio que podrías liberar. **Deshacer** actualiza el total. En **Revisar** puedes desmarcar elementos, guardar los cambios o confirmar el borrado definitivo. El resultado indica el tamaño de los archivos que se eliminaron correctamente.
+
+Vistas de Android generadas con datos de ejemplo en Robolectric.
+
+<img src="docs/home.png" width="300" alt="Menú con progreso, tipos de archivo y espacio marcado"> <img src="docs/files.png" width="300" alt="Revisión de un archivo ZIP y total por borrar">
+
+## Uso
 
 Aplicación local para Android 11 o posterior. Instala SwipeData.apk y activa el acceso a todos los archivos en Ajustes. No requiere internet. Examina el almacenamiento compartido visible y las tarjetas montadas. Excluye archivos y directorios ocultos, enlaces simbólicos, almacenamiento privado y contenido exclusivamente en la nube.
 
@@ -13,6 +27,21 @@ Aplicación local para Android 11 o posterior. Instala SwipeData.apk y activa el
 ## Compilación
 
 En Linux con JDK 17, zip, Android SDK plataforma 34 y Build Tools 34.0.0, configura ANDROID_HOME, KEYSTORE (ruta a un almacén con una sola clave) y STOREPASS (contraseña del almacén y clave). Ejecuta `bash build.sh`. La clave privada no se incluye. Una firma distinta requiere desinstalar la versión previa.
+
+## Pruebas
+
+Con el mismo SDK y JDK, ejecuta las pruebas locales desde Linux. El sustituto de MimeTypeMap se usa solo en estas pruebas.
+
+```bash
+out=$(mktemp -d)
+javac -classpath "$ANDROID_HOME/platforms/android-34/android.jar" -d "$out" *.java tests/*.java
+for test in FilterTest ResumeTest KindTest SelectionTest
+do
+  java -ea -cp "$out:$ANDROID_HOME/platforms/android-34/android.jar" "app.desliza.local.$test" || exit 1
+done
+```
+
+La prueba de navegación en `tests/android/NavTest.java` usa JUnit 4 y Robolectric 4.14.1 con Android 15, recursos de la app y gráficos nativos. No incluye el sustituto de MimeTypeMap.
 
 ## Verificación manual
 

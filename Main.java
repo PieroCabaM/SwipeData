@@ -21,7 +21,36 @@ import java.util.concurrent.*;
 
 public class Main extends Activity {
  static final int BG=0xff19171b, PANEL=0xff343136, RED=0xffff889b, WHITE=0xfffff5f4, DIM=0xffcfc5cb;
+ enum Kind {
+  PHOTO("Fotos"), VIDEO("Videos"), DOCUMENT("Documentos"), ARCHIVE("Comprimidos"),
+  AUDIO("Audio"), OTHER("Otros");
+  final String label;
+  Kind(String label){this.label=label;}
+  boolean media(){return this==PHOTO||this==VIDEO;}
+  static Kind read(String name){
+   for(Kind k:values())if(k.name().equals(name))return k;
+   return null;
+  }
+  private static final Map<String,Kind> FORMATS=new HashMap<>();
+  static {
+   register(VIDEO,"mkv mov m4v avi webm mp4 3gp");
+   register(PHOTO,"jpg jpeg png gif bmp heif heic avif dng webp");
+   register(AUDIO,"mp3 wav flac m4a aac ogg opus wma amr");
+   register(ARCHIVE,"zip rar 7z gz bz2 xz tar tgz zst lz4 cab");
+   register(DOCUMENT,"pdf doc docx docm xls xlsx xlsm ppt pptx pptm odt ods odp txt rtf csv epub md pages numbers key");
+  }
+  private static void register(Kind kind,String suffixes){
+   for(String ext:suffixes.split(" "))FORMATS.put(ext,kind);
+  }
+  static Kind identify(String ext,String mime){
+   if(mime.startsWith("video/"))return VIDEO;
+   if(mime.startsWith("image/"))return PHOTO;
+   if(mime.startsWith("audio/"))return AUDIO;
+   return FORMATS.getOrDefault(ext,mime.startsWith("text/")?DOCUMENT:OTHER);
+  }
+ }
  static class Item {
+  final Kind kind;
   final File file;
   final long size,date;
   final String ext,key;
@@ -39,8 +68,8 @@ public class Main extends Activity {
    sticker=stickerFolder||(ext.equals("webp")&&(n.toLowerCase(Locale.ROOT).startsWith("stk-")
      ||(whatsapp&&n.matches("(?i)[a-z0-9+_-]{43}=\\.webp"))));
    String mime=String.valueOf(MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext));
-   video=mime.startsWith("video/")||ext.matches("mkv|mov|m4v|avi|webm|mp4|3gp");
-   image=mime.startsWith("image/")||ext.matches("heif|heic|avif|dng|webp");
+   kind=Kind.identify(ext,mime);
+   video=kind==Kind.VIDEO;image=kind==Kind.PHOTO;
   }
   boolean delete(){
    return file.isFile()&&!Files.isSymbolicLink(file.toPath())&&file.length()==size&&file.lastModified()==date&&file.delete();
@@ -51,10 +80,11 @@ public class Main extends Activity {
   ArrayList<Item> all=new ArrayList<>();
   LinkedHashSet<Item> seen=new LinkedHashSet<>();
   Set<String> allowed=new HashSet<>();
+  Kind kind;
   boolean hideStickers;
   int index;
   boolean matches(Item i){
-   return (!hideStickers||!i.sticker)&&(allowed.isEmpty()||allowed.contains(i.ext));
+   return (kind==null||kind==i.kind)&&(!hideStickers||!i.sticker)&&(allowed.isEmpty()||allowed.contains(i.ext));
   }
   void rebuild(){
    list.clear();
@@ -66,12 +96,12 @@ public class Main extends Activity {
   Item undo(){Item i=list.get(--index);seen.remove(i);return i;}
  }
  Deck gallery=new Deck(), files=new Deck(), deck=gallery;
- LinkedHashSet<Item> pending=new LinkedHashSet<>();
+ Selection pending=new Selection();
  ExecutorService worker=Executors.newSingleThreadExecutor();
  volatile int generation;
  boolean started;
  Dialog activeDialog;
- LinearLayout root;
+ LinearLayout root,screen;
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  Typeface pixel;
  static final int WINE=0xff841b38, LIGHT=0xffff8799, INK=0xff100e12;
@@ -125,7 +155,7 @@ public class Main extends Activity {
   BitmapDrawable d=new BitmapDrawable(getResources(),b);d.setFilterBitmap(false);
   d.setBounds(0,0,dp(size),dp(size));return d;
  }
- void meter(int pos,int total){
+ void meter(LinearLayout parent,int pos,int total){
   View bar=new View(this){
    Paint paint=new Paint();
    protected void onDraw(Canvas c){
@@ -136,7 +166,7 @@ public class Main extends Activity {
     }
    }
   };
-  bar.setBackground(edge(BG,true));root.addView(bar,-1,dp(14));
+  bar.setBackground(edge(BG,true));parent.addView(bar,-1,dp(14));
  }
  TextView label(String s,int size,int color){
   TextView v=new TextView(this); v.setText(s); v.setTextSize(size); v.setTextColor(color);
@@ -161,10 +191,16 @@ public class Main extends Activity {
   if(animation!=null){animation.stop();animation=null;}
  }
  void reset(){
+  reviewing=false;
   stopAnimation();
   generation++;
-  root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackground(edge(BG,false));
-  int p=dp(10); root.setPadding(p,p,p,p); ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true); root.setMinimumHeight(dp(580)); scroll.addView(root); setContentView(scroll);
+  screen=column();screen.setBackground(edge(BG,false));
+  int p=dp(10);screen.setPadding(p,p,p,p);
+  root=column();root.setGravity(Gravity.TOP);
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+  scroll.setVerticalScrollBarEnabled(false);scroll.addView(root);
+  screen.addView(scroll,slot(0,1));
+  setContentView(screen);
  }
  void center(String s){root.addView(label(s,18,WHITE),new LinearLayout.LayoutParams(-1,0,1));}
  protected void onCreate(Bundle b){
@@ -181,7 +217,7 @@ public class Main extends Activity {
     try{startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}
     catch(ActivityNotFoundException e){startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}
    });
-  }else if(!started){started=true; scan();}
+  }else if(!started){started=true; scan(false);}
  }
  // Store the queue separately from individual decisions so a swipe only updates one row.
  static class History {
@@ -223,7 +259,7 @@ public class Main extends Activity {
  void resumeQueue(Deck g,Deck f,int token){
   if(generation!=token)return;
   SharedPreferences prefs=getPreferences(MODE_PRIVATE);
-  LinkedHashSet<Item> batch=new LinkedHashSet<>();
+  Selection batch=new Selection();
   History h=new History();
   try{
    if(db==null)db=getApplicationContext().openOrCreateDatabase("review.db",MODE_PRIVATE,null);
@@ -262,7 +298,8 @@ public class Main extends Activity {
   }
   runOnUiThread(()->{
    if(token!=generation||isDestroyed())return;
-   pending=batch;gallery=g;files=f;deck=prefs.getBoolean("documents",false)?f:g;show();
+   pending=batch;gallery=g;files=f;deck=prefs.getBoolean("documents",false)?f:g;
+   if(returnToReview)show();else home();
   });
  }
 
@@ -271,8 +308,14 @@ public class Main extends Activity {
   super.onStop();
   started=false;
  }
- void scan(){
-  reset(); center("Buscando archivos…"); int token=generation;
+ void scan(boolean keepReview){
+  returnToReview=keepReview;reset();brand();
+  LinearLayout loading=column();loading.setGravity(Gravity.CENTER);
+  loading.addView(art(PixelArt.COMPUTER,110));
+  loading.addView(headline("Buscando archivos…",26,WHITE),-1,dp(52));
+  ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+  progress.setIndeterminate(true);loading.addView(progress,dp(180),dp(16));
+  root.addView(loading,slot(0,1)); int token=generation;
   worker.execute(()->{
    Deck g=new Deck(), f=new Deck();
    ArrayDeque<File> dirs=new ArrayDeque<>();
@@ -291,24 +334,180 @@ public class Main extends Activity {
     }
    }
    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+   g.kind=Kind.read(prefs.getString("galleryKind",""));f.kind=Kind.read(prefs.getString("filesKind",""));
    g.hideStickers=prefs.getBoolean("hideStickers",true);
    g.allowed.addAll(prefs.getStringSet("gallery",Collections.emptySet()));
    f.allowed.addAll(prefs.getStringSet("files",Collections.emptySet()));
    storage.execute(()->resumeQueue(g,f,token));
   });
  }
- void tab(LinearLayout r,Deck d,String title){
-  action(r,title,deck==d?WINE:PANEL,WHITE,d==gallery?0:1,()->{deck=d;show();});
+ // Home and review share a status bar. Reviewing the selection never changes the queue.
+ boolean reviewing;
+ boolean returnToReview;
+ @SuppressWarnings("deprecation")
+ @Override public void onBackPressed(){
+  if(reviewing){home();return;}
+  super.onBackPressed();
+ }
+ String titleFor(Deck d){
+  if(d.kind!=null)return d.kind.label;
+  if(d.allowed.size()==1)return extension(d.allowed.iterator().next());
+  if(!d.allowed.isEmpty())return d.allowed.size()+" extensiones";
+  return d==gallery?"Fotos y videos":"Archivos";
+ }
+ String number(int value){return java.text.NumberFormat.getIntegerInstance().format(value);}
+ String amount(long bytes){return Formatter.formatFileSize(this,bytes);}
+ String marked(int count){return number(count)+(count==1?" marcado":" marcados");}
+ LinearLayout.LayoutParams slot(int height,float weight){
+  return new LinearLayout.LayoutParams(-1,dp(height),weight);
+ }
+ LinearLayout.LayoutParams flexible(){return new LinearLayout.LayoutParams(0,-1,1);}
+ LinearLayout column(){
+  LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;
+ }
+ TextView left(TextView v){
+  v.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);v.setMaxLines(1);v.setEllipsize(android.text.TextUtils.TruncateAt.END);return v;
+ }
+ TextView small(String text,int color){
+  TextView v=left(label(text,12,color));v.setTypeface(Typeface.MONOSPACE);
+  v.setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  return v;
+ }
+ ImageView art(int icon,int size){
+  ImageView v=new ImageView(this);
+  BitmapDrawable sprite=new BitmapDrawable(getResources(),PixelArt.get(icon));
+  sprite.setFilterBitmap(false);v.setImageDrawable(sprite);
+  v.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));
+  v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  return v;
+ }
+ LinearLayout ribbon(){
+  LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);
+  bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff811631,0xffab2546,0xff52102c}));
+  bar.setPadding(dp(7),dp(3),dp(7),dp(3));root.addView(bar,-1,dp(54));return bar;
+ }
+ void brand(){
+  LinearLayout bar=ribbon();
+  bar.addView(art(PixelArt.DISK,32));
+  TextView title=left(headline("SwipeData",34,WHITE));title.setPadding(dp(9),0,0,0);
+  bar.addView(title,flexible());
+  TextView version=small("v1.5.0",0xffffd6dc);
+  version.setGravity(Gravity.CENTER);version.setBackground(edge(0xff400f21,true));
+  bar.addView(version,dp(62),dp(26));
+ }
+ void selectionBar(){
+  LinearLayout status=new LinearLayout(this);
+  status.setGravity(Gravity.CENTER_VERTICAL);
+  status.setPadding(dp(12),dp(6),dp(7),dp(6));
+  status.setBackground(edge(0xff27232a,true));
+  status.addView(art(PixelArt.BIN,28));
+  LinearLayout words=column();words.setPadding(dp(10),0,dp(6),0);
+  words.addView(small(marked(pending.size()),DIM),-1,dp(19));
+  words.addView(left(headline(amount(pending.bytes())+" por borrar",23,LIGHT)),-1,dp(27));
+  status.addView(words,flexible());
+  TextView review=headline("Revisar",22,WHITE);
+  review.setBackground(button(PANEL));
+  status.addView(review,dp(90),dp(48));
+  status.setOnClickListener(v->review());
+  status.setContentDescription(marked(pending.size())+", "+amount(pending.bytes())+" por borrar. Revisar selección");
+  screen.addView(status,-1,dp(62));
+ }
+ void openKind(Kind kind){
+  deck=kind.media()?gallery:files;
+  deck.kind=kind;deck.allowed.clear();
+  saveFilter(deck);deck.rebuild();show();
+ }
+ void saveFilter(Deck d){
+  String section=d==gallery?"gallery":"files";
+  SharedPreferences.Editor edit=getPreferences(MODE_PRIVATE).edit();
+  if(d==gallery)edit.putBoolean("hideStickers",d.hideStickers);
+  edit.putStringSet(section,new HashSet<>(d.allowed))
+      .putString(section+"Kind",d.kind==null?"":d.kind.name()).apply();
+ }
+ void chooseExtensions(){
+  activeDialog=new AlertDialog.Builder(this).setCustomTitle(caption("Filtrar por extensión"))
+   .setItems(new String[]{"Fotos y videos","Archivos"},(dialog,index)->filters(index==0?gallery:files))
+   .setNegativeButton("Cancelar",null).show();
+ }
+ void tile(LinearLayout row,Kind type,int count){
+  LinearLayout tile=new LinearLayout(this);tile.setGravity(Gravity.CENTER_VERTICAL);
+  tile.setBackground(button(PANEL));tile.setPadding(dp(9),dp(5),dp(8),dp(5));
+  tile.addView(art(type.ordinal(),36));
+  LinearLayout words=column();words.setPadding(dp(8),0,0,0);
+  words.addView(left(headline(type.label,23,WHITE)),-1,dp(29));
+  words.addView(small(number(count)+" por ver",DIM),-1,dp(18));
+  tile.addView(words,flexible());tile.setOnClickListener(v->openKind(type));
+  tile.setContentDescription(type.label+", "+number(count)+" por revisar");
+  LinearLayout.LayoutParams slot=flexible();
+  if(row.getChildCount()==0)slot.rightMargin=dp(4);else slot.leftMargin=dp(4);
+  slot.setMargins(slot.leftMargin,dp(4),slot.rightMargin,dp(4));
+  row.addView(tile,slot);
+ }
+ void home(){
+  reset();brand();
+  boolean compact=getResources().getConfiguration().screenHeightDp<664;
+  root.addView(new Space(this),-1,dp(compact?4:10));
+  LinearLayout panel=column();panel.setBackground(edge(INK,true));
+  panel.setPadding(dp(14),dp(compact?3:9),dp(14),dp(compact?5:12));
+  root.addView(panel,slot(compact?159:198,2));
+  LinearLayout summary=new LinearLayout(this);summary.setGravity(Gravity.CENTER_VERTICAL);
+  panel.addView(summary,slot(compact?82:90,1));
+  LinearLayout copy=column();
+  boolean first=gallery.seen.isEmpty()&&files.seen.isEmpty()&&!getPreferences(MODE_PRIVATE).contains("documents");
+  copy.addView(small(first?"PRIMERA REVISIÓN":"ÚLTIMA SESIÓN",LIGHT),-1,dp(20));
+  copy.addView(left(headline(titleFor(deck),34,WHITE)),-1,dp(40));
+  copy.addView(small(progress(),DIM),-1,dp(22));summary.addView(copy,flexible());
+  summary.addView(art(PixelArt.COMPUTER,compact?72:90));
+  meter(panel,deck.index,deck.list.size());
+  TextView go=headline(first?"Empezar":"Continuar",27,WHITE);
+  go.setBackground(button(WINE));go.setPadding(dp(16),0,dp(16),0);
+  go.setCompoundDrawables(null,null,glyph(5,20,WHITE),null);
+  go.setOnClickListener(v->show());
+  LinearLayout.LayoutParams lp=slot(50,0);lp.topMargin=dp(compact?5:11);panel.addView(go,lp);
+  TextView section=left(headline("Explorar por tipo",26,WHITE));
+  section.setPadding(dp(3),dp(6),0,0);root.addView(section,-1,dp(compact?34:44));
+  int[] counts=new int[Kind.values().length];
+  for(Deck d:new Deck[]{gallery,files})for(Item i:d.all){
+   if(!d.seen.contains(i)&&!(i.sticker&&d.hideStickers))counts[i.kind.ordinal()]++;
+  }
+  LinearLayout line=null;
+  for(Kind type:Kind.values()){
+   if(type.ordinal()%2==0){line=new LinearLayout(this);root.addView(line,slot(compact?58:69,1));}
+   tile(line,type,counts[type.ordinal()]);
+  }
+  action(row(),"Filtrar por extensión",BG,LIGHT,2,this::chooseExtensions);
+  root.addView(new Space(this),-1,dp(compact?2:8));
+  selectionBar();
+ }
+ String progress(){return number(deck.index)+" de "+number(deck.list.size())+" revisados";}
+ void refresh(){if(reviewing)show();else home();}
+ void reviewHeader(){
+  LinearLayout bar=ribbon();
+  TextView back=headline("Inicio",20,WHITE);back.setBackground(button(PANEL));
+  back.setOnClickListener(v->home());bar.addView(back,dp(67),dp(48));
+  TextView title=headline(titleFor(deck),26,WHITE);
+  title.setPadding(dp(6),0,dp(6),0);bar.addView(title,flexible());
+  TextView filter=headline("Filtro",20,WHITE);filter.setBackground(button(PANEL));
+  filter.setOnClickListener(v->filters(deck));bar.addView(filter,dp(67),dp(48));
+  LinearLayout counter=new LinearLayout(this);counter.setGravity(Gravity.CENTER_VERTICAL);
+  counter.setPadding(dp(4),0,dp(4),0);root.addView(counter,-1,dp(32));
+  counter.addView(small(progress(),DIM),flexible());
+  int percent=deck.list.isEmpty()?0:(int)(100L*deck.index/deck.list.size());
+  counter.addView(headline(percent+" %",20,LIGHT),dp(55),-1);
+  meter(root,deck.index,deck.list.size());
  }
  String extension(String ext){return ext.isEmpty()?"Sin extensión":"."+ext;}
  TextView caption(String text){
   TextView title=label(text,25,WHITE);title.setTypeface(pixel);title.setBackground(edge(WINE,false));
   title.setPadding(dp(12),dp(10),dp(12),dp(10));return title;
  }
- void filters(){
-  Deck d=deck;
+ void filters(Deck d){
   TreeMap<String,Integer> counts=new TreeMap<>();
-  for(Item i:d.all)counts.merge(i.ext,1,Integer::sum);
+  Set<String> selectedExtensions=new HashSet<>(d.allowed);
+  for(Item i:d.all){
+   counts.merge(i.ext,1,Integer::sum);
+   if(reviewing&&d.kind==i.kind)selectedExtensions.add(i.ext);
+  }
   for(String ext:d.allowed)counts.putIfAbsent(ext,0);
   ArrayList<String> types=new ArrayList<>(counts.keySet());
   int offset=d==gallery?1:0;
@@ -318,7 +517,7 @@ public class Main extends Activity {
   for(int n=0;n<types.size();n++){
    String ext=types.get(n);
    labels[n+offset]=extension(ext)+"  ("+counts.get(ext)+")";
-   checked[n+offset]=d.allowed.isEmpty()||d.allowed.contains(ext);
+   checked[n+offset]=selectedExtensions.isEmpty()||selectedExtensions.contains(ext);
   }
   AlertDialog dialog=new AlertDialog.Builder(this).setCustomTitle(caption("Filtrar por extensión"))
    .setMultiChoiceItems(labels,checked,(a,n,value)->checked[n]=value)
@@ -347,33 +546,19 @@ public class Main extends Activity {
    d.allowed.clear();
    for(int n=0;n<types.size();n++)if(checked[n+offset])d.allowed.add(types.get(n));
    if(d.allowed.size()==types.size())d.allowed.clear();
-   SharedPreferences.Editor prefs=getPreferences(MODE_PRIVATE).edit();
-   if(d==gallery){d.hideStickers=checked[0];prefs.putBoolean("hideStickers",d.hideStickers);}
-   prefs.putStringSet(d==gallery?"gallery":"files",new HashSet<>(d.allowed)).apply();
+   deck=d;d.kind=null;
+   if(d==gallery)d.hideStickers=checked[0];
+   saveFilter(d);
    d.rebuild();dialog.dismiss();show();
-   if(!pending.isEmpty())message("Revisar conserva todos los archivos marcados");
   });
  }
  void show(){
-  remember();reset();
-  LinearLayout top=row();
-  top.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff630d2a,0xffa62344,0xff431124}));
-  TextView title=headline("SwipeData",32,WHITE);
-  Drawable disk=getApplicationInfo().loadIcon(getPackageManager());disk.setBounds(0,0,dp(34),dp(34));
-  title.setCompoundDrawables(disk,null,null,null);title.setCompoundDrawablePadding(dp(6));title.setPadding(dp(8),0,0,0); title.setGravity(Gravity.CENTER_VERTICAL);
-  top.addView(title,new LinearLayout.LayoutParams(0,-1,1.45f));
-  action(top,"Revisar · "+pending.size(),PANEL,pending.isEmpty()?WHITE:RED,3,this::review);
-  LinearLayout tabs=row(); tab(tabs,gallery,"Fotos y videos"); tab(tabs,files,"Archivos");
-  int count=deck.allowed.size();
-  String summary=count==0?"Todas":count==1?extension(deck.allowed.iterator().next()):count+" extensiones";
-  action(row(),"Filtro · "+summary+(deck.hideStickers?" · Sin stickers":""),BG,DIM,2,this::filters);
+  remember();reset();reviewing=true;reviewHeader();
   int pos=deck.index,total=deck.list.size();
-  root.addView(label((deck==gallery?"Más recientes":"Mayor tamaño")+"   ·   "+pos+" de "+total+" revisados",13,DIM),-1,dp(34));
-  meter(pos,total);
   if(pos==total){
    center(total==0?"Sin resultados. Revisa el filtro.":"✓  Terminaste esta sección");
    if(pending.isEmpty()){
-    action(row(),"Buscar nuevos",WINE,WHITE,this::scan);
+    action(row(),"Buscar nuevos",WINE,WHITE,()->scan(true));
     if(pos>0)action(row(),"Revisar de nuevo",PANEL,WHITE,()->{
      ArrayList<Item> resetItems=new ArrayList<>(deck.list);
      storage.execute(()->{
@@ -398,8 +583,7 @@ public class Main extends Activity {
    TextView info=headline(type,40,LIGHT);
    info.setPadding(dp(12),dp(12),dp(12),dp(12)); if(!i.image&&!i.video&&!i.ext.equals("pdf")){
     LinearLayout filePanel=new LinearLayout(this);filePanel.setOrientation(LinearLayout.VERTICAL);
-    filePanel.setGravity(Gravity.CENTER);ImageView fileIcon=new ImageView(this);
-    fileIcon.setImageDrawable(glyph(7,60,LIGHT));filePanel.addView(fileIcon,dp(60),dp(60));
+    filePanel.setGravity(Gravity.CENTER);filePanel.addView(art(i.kind.ordinal(),76));
     filePanel.addView(info,-1,dp(76));card.addView(filePanel,-1,-1);
    }else card.addView(info,-1,-1);
    ImageView pic=new ImageView(this); pic.setScaleType(ImageView.ScaleType.FIT_CENTER); card.addView(pic,-1,-1);
@@ -446,8 +630,22 @@ public class Main extends Activity {
    action(buttons,"Eliminar",WINE,WHITE,4,()->decide(i,true));
    action(buttons,"Mantener",PANEL,WHITE,5,()->decide(i,false));
   }
-  if(pos>0)action(row(),"Deshacer",BG,DIM,6,()->{Item last=deck.undo();pending.remove(last);record(last,false,false);show();});
-  else root.addView(label("Revisa tu selección antes de borrar",13,DIM),-1,dp(48));
+  LinearLayout footer=new LinearLayout(this);
+  footer.setGravity(Gravity.CENTER_VERTICAL);
+  TextView undo=headline("Deshacer",20,DIM);
+  undo.setBackground(button(BG));undo.setEnabled(pos>0);undo.setAlpha(pos>0?1f:.45f);
+  undo.setOnClickListener(v->{Item last=deck.undo();pending.remove(last);record(last,false,false);show();});
+  footer.addView(undo,dp(90),dp(48));
+  String hint=deck.hideStickers?"Sin stickers":deck.kind==null?"Todas las extensiones":deck.kind.label;
+  if(!deck.allowed.isEmpty()){
+   ArrayList<String> extensions=new ArrayList<>();
+   for(String ext:new TreeSet<>(deck.allowed))extensions.add(extension(ext));
+   hint=extensions.size()>3?titleFor(deck):String.join(" · ",extensions);
+  }
+  TextView tip=small(hint,DIM);
+  tip.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);tip.setPadding(dp(8),0,dp(5),0);footer.addView(tip,flexible());
+  root.addView(footer,-1,dp(55));
+  selectionBar();
  }
  void decide(Item i,boolean remove){
   if(remove)pending.add(i); deck.advance();record(i,true,remove); show();
@@ -510,7 +708,8 @@ public class Main extends Activity {
      return;
     }
     Bitmap b;
-    try(PdfRenderer pdf=new PdfRenderer(ParcelFileDescriptor.open(i.file,ParcelFileDescriptor.MODE_READ_ONLY));
+    try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(i.file,ParcelFileDescriptor.MODE_READ_ONLY);
+             PdfRenderer pdf=new PdfRenderer(fd);
              PdfRenderer.Page page=pdf.openPage(0)){
      float scale=1200f/Math.max(page.getWidth(),page.getHeight());
      b=Bitmap.createBitmap(Math.max(1,(int)(page.getWidth()*scale)),Math.max(1,(int)(page.getHeight()*scale)),Bitmap.Config.ARGB_8888);
@@ -546,14 +745,23 @@ public class Main extends Activity {
   ArrayList<Item> items=new ArrayList<>(pending);
   String[] names=new String[items.size()];boolean[] selected=new boolean[items.size()];
   Arrays.fill(selected,true);
-  for(int n=0;n<items.size();n++)names[n]=items.get(n).file.getPath();
-  activeDialog=new AlertDialog.Builder(this).setCustomTitle(caption("Archivos para eliminar"))
-   .setMultiChoiceItems(names,selected,(d,n,checked)->selected[n]=checked)
-   .setNegativeButton("Cancelar",null).setNeutralButton("Guardar selección",(d,w)->{apply(items,selected);show();})
+  Selection draft=new Selection(); draft.addAll(pending);
+  TextView totals=caption(marked(draft.size())+" · "+amount(draft.bytes()));
+  for(int n=0;n<items.size();n++){
+   Item file=items.get(n);
+   names[n]=file.file.getName()+" · "+amount(file.size)+"\n"+file.file.getParent();
+  }
+  activeDialog=new AlertDialog.Builder(this).setCustomTitle(totals)
+   .setMultiChoiceItems(names,selected,(d,n,checked)->{
+    selected[n]=checked;
+    if(checked)draft.add(items.get(n));else draft.remove(items.get(n));
+    totals.setText(marked(draft.size())+" · "+amount(draft.bytes()));
+   })
+   .setNegativeButton("Cancelar",null).setNeutralButton("Guardar",(d,w)->{apply(items,selected);refresh();})
    .setPositiveButton("Continuar",(d,w)->{
-    apply(items,selected);show();if(pending.isEmpty())return;
-    activeDialog=new AlertDialog.Builder(this).setCustomTitle(caption("¿Eliminar "+pending.size()+" definitivamente?"))
-     .setMessage("Se borrarán del celular sin pasar por la papelera. No podrás deshacerlo.")
+    apply(items,selected);refresh();if(pending.isEmpty())return;
+    activeDialog=new AlertDialog.Builder(this).setCustomTitle(caption("¿Eliminar "+pending.size()+" · "+amount(pending.bytes())+"?"))
+     .setMessage("Se borrarán los archivos marcados en todas las categorías, sin pasar por la papelera. No podrás deshacerlo.")
      .setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(a,b)->erase()).show();
    }).show();
  }
@@ -562,10 +770,10 @@ public class Main extends Activity {
    storage.execute(()->{try{if(db!=null)db.execSQL("UPDATE queue SET marked=0 WHERE id=?",new Object[]{item.key});}catch(android.database.SQLException e){saveError();}});}
  }
  void erase(){
-  reset(); center("Eliminando selección…");
+  boolean fromReview=reviewing;reset();center("Eliminando selección…");
   Deck original=gallery; Set<Item> batch=new HashSet<>(pending);
   worker.execute(()->{
-   Set<Item> deleted=new HashSet<>();
+   Selection deleted=new Selection();
    for(Item i:batch)try{if(i.delete())deleted.add(i);}catch(SecurityException ignored){}
    runOnUiThread(()->{
     if(isDestroyed())return;
@@ -573,8 +781,8 @@ public class Main extends Activity {
      d.all.removeAll(deleted);d.seen.removeAll(deleted);d.rebuild();
     }
     pending.removeAll(deleted);
-    if(started&&gallery==original)show();
-    message("Eliminados: "+deleted.size()+" · Sin borrar: "+(batch.size()-deleted.size()));
+    if(started&&gallery==original){if(fromReview)show();else home();}
+    message("Eliminados: "+deleted.size()+" · "+amount(deleted.bytes())+" · Sin borrar: "+(batch.size()-deleted.size()));
    });
   });
  }

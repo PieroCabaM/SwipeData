@@ -5,9 +5,9 @@ A=${A:-$ANDROID_HOME/platforms/android-34/android.jar}
 out=$(mktemp -d)
 mkdir "$out/classes"
 if [ -n "${ECJ:-}" ]; then
- java -jar "$ECJ" -8 -proc:none -classpath "$A" -d "$out/classes" Main.java
+ java -jar "$ECJ" -8 -proc:none -classpath "$A" -d "$out/classes" Main.java Selection.java PixelArt.java
 else
- javac -source 8 -target 8 -classpath "$A" -d "$out/classes" Main.java
+ javac -source 8 -target 8 -classpath "$A" -d "$out/classes" Main.java Selection.java PixelArt.java
 fi
 jarfile="$out/code.zip"
 (cd "$out/classes" && zip -qr "$jarfile" .)
